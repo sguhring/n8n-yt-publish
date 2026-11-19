@@ -186,6 +186,9 @@ class Run:
         env.update({"DESKTOP_JOB": json.dumps(self.job, ensure_ascii=False), "N8N_LOG_LEVEL": "debug",
                     "N8N_LOG_OUTPUT": "console", "N8N_RUNNERS_BROKER_PORT": "5691", "NO_COLOR": "1"})
         out: list[str] = []
+        problem = tc.ensure_ollama()  # the LLM step needs it; starts it when it is not running
+        if problem:
+            self.lines.append(f"{time.strftime('%H:%M:%S')}  {problem}")
         try:
             self.proc = subprocess.Popen([tc.n8n_command(), "execute", f"--id={self.workflow}"], env=env, cwd=REPO,
                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,

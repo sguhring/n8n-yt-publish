@@ -137,6 +137,19 @@ over as many lines as you like.
 
 Every line is optional, and German and Spanish keys work too (`Titel`, `Beschreibung`, `Título`, `Descripción`, …). A file without keys is read as the description.
 
+**Several videos in one folder** (Telegram): each video is uploaded on its own, in file-name order, and the words after the path apply to all of them. Each video gets only the files named after it:
+
+```text
+la hora/
+├── hora-short1.mp4  hora-short1.txt  hora-short1-cover.jpg
+├── hora-short2.mp4  hora-short2.txt  hora-short2-cover.jpg
+└── hora-short3.mp4  hora-short3.txt  hora-short3-cover.jpg
+```
+
+Put a different `Publish:` line in each text file to spread them over several days. A video without its own text file gets all its text from the LLM. In the desktop app, choose the video file itself.
+
+Ollama is started automatically before a run if it isn't running (`OLLAMA_AUTOSTART=false` in `.env` turns that off).
+
 ### Folder drop with approval
 
 Start n8n with `.\start-n8n.ps1 -Tunnel`, activate the workflow "YouTube publish (approve before release)", and drop `clip.mp4` into `inbox/<channel>/`, optionally with `clip.jpg` and `clip.txt`. The workflow transcribes it, writes all the texts, uploads it privately and asks on Telegram: **Publish** or **Keep private**. This route keeps an n8n server and a tunnel running while you use it. See [how it works](docs/how-it-works.md#folder-drop-with-approval-workflowsyt-publishjson).

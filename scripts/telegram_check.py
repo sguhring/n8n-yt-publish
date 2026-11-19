@@ -7,6 +7,10 @@ shortcut. For each message it tells the bot it is starting, runs
 runs the folder check, metadata, private upload and Telegram reply, and exits again) and
 reports a failed run to the bot. Telegram keeps undelivered messages for 24 hours.
 
+A folder with several videos becomes one run per video (in file-name order), each with the
+words after the path; see intake.py for which text file and thumbnails go with which video.
+Before each run Ollama is started if it is not running (OLLAMA_AUTOSTART=false turns that off).
+
 While it runs, it reads the bot every few seconds:
 - /stop (also "stop" or "stopp") ends the n8n run in progress and every other n8n process on
   this PC, a server you started yourself included, and drops the paths still waiting.
@@ -176,6 +180,9 @@ def n8n_env(message: dict) -> dict:
         "TG_MESSAGE": json.dumps(message, ensure_ascii=False),
     })
     env.setdefault("GENERIC_TIMEZONE", "Europe/Lisbon")
+    # n8n's default 30 s is too short for the JS task runner to start on a busy PC
+    # (Ollama loading a model, a second n8n open): the first Code node then times out
+    env.setdefault("N8N_RUNNERS_GRANT_TOKEN_TTL", "180")
     env.pop("TELEGRAM_BOT_TOKEN", None)  # n8n uses its own credential store
     return env
 
@@ -267,6 +274,66 @@ def is_stop(message: dict) -> bool:
     return text in STOP_WORDS
 
 
+def expand(message: dict) -> list[dict]:
+    """A folder with several videos becomes one job per video: the same message with the video's
+    path in place of the folder, the words after the path kept. Anything else stays as it is
+    (the workflow's folder check reports a bad path)."""
+    try:
+        import intake  # same folder
+        path_text, options = intake.split_message(str(message.get("text") or ""))
+        folder = intake.clean_path(path_text)
+        videos = intake.videos_in(folder) if folder.is_dir() else []
+    except Exception:
+        return [message]
+    if len(videos) < 2:
+        return [message]
+    jobs = []
+    for i, v in enumerate(videos, 1):
+        job = dict(message, text=f'"{v}" {options}'.strip(), video_of=[i, len(videos)])
+        jobs.append(job)
+    log(f"message {message.get('message_id')}: {len(videos)} videos in {folder.name}, one upload each: "
+        + ", ".join(v.name for v in videos))
+    return jobs
+
+
+def ollama_url() -> str:
+    host = os.environ.get("OLLAMA_HOST", "").strip() or "127.0.0.1:11434"
+    host = host.replace("0.0.0.0", "127.0.0.1")
+    return host if host.startswith("http") else f"http://{host}"
+
+
+def ollama_up() -> bool:
+    try:
+        with urllib.request.urlopen(ollama_url() + "/api/version", timeout=2):
+            return True
+    except Exception:
+        return False
+
+
+def ensure_ollama(wait_s: int = 90) -> str | None:
+    """Starts Ollama (`ollama serve`, no window) when it is not running, so the LLM step can reach it.
+    Returns None when it runs, else a reason for the log. OLLAMA_AUTOSTART=false turns this off."""
+    if ollama_up():
+        return None
+    if os.environ.get("OLLAMA_AUTOSTART", "true").strip().lower() in ("0", "false", "no", "off"):
+        return "Ollama is not running (OLLAMA_AUTOSTART is off)"
+    exe = next((c for c in (os.environ.get("OLLAMA_CMD"), shutil.which("ollama"),
+                            str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe"))
+                if c and Path(c).exists()), None)
+    if not exe:
+        return "Ollama is not running and ollama.exe was not found (set OLLAMA_CMD in .env)"
+    flags = NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([exe, "serve"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=flags, close_fds=True)
+    deadline = time.time() + wait_s
+    while time.time() < deadline:
+        time.sleep(1)
+        if ollama_up():
+            log("started Ollama (it was not running)")
+            return None
+    return f"started Ollama, but it did not answer within {wait_s} s"
+
+
 def short(message: dict) -> str:
     """The folder name from a path message, for the bot's replies."""
     text = str(message.get("text") or "").strip()
@@ -331,7 +398,11 @@ class Batch:
             if is_stop(m):
                 self.stop(m)
                 continue
-            self.pending.append(m)
+            jobs = expand(m)
+            self.pending.extend(jobs)
+            if len(jobs) > 1:
+                notify(self.tg, self.chat_id, m, f"🎞 {len(jobs)} videos in this folder, one upload each:\n"
+                       + "\n".join(f"• {short(j)}" for j in jobs))
             if self.proc is not None:
                 log(f"message {m.get('message_id')} queued: {str(m.get('text', '(no text)'))[:200]!r}")
                 notify(self.tg, self.chat_id, m, "📥 Queued: starts after the current upload.")
@@ -375,8 +446,14 @@ class Batch:
         self.started += 1
         n, total = self.started, self.started + len(self.pending)
         log(f"message {m.get('message_id')} ({n} of {total}): {str(m.get('text', '(no text)'))[:200]!r}")
-        notify(self.tg, self.chat_id, m, f"⏳ Starting n8n ({n} of {total}), the folder check follows in "
+        what = f"{short(m)}, " if m.get("video_of") else ""
+        notify(self.tg, self.chat_id, m, f"⏳ Starting n8n for {what}{n} of {total}; the folder check follows in "
                                          f"about 30 s. Send /stop to cancel.")
+        problem = ensure_ollama()
+        if problem:
+            log(problem)
+            notify(self.tg, self.chat_id, m, f"⚠️ {problem}. If the text file leaves title, description or "
+                                             f"tags open, the run will fail at the LLM step.")
         t0 = time.time()
         since = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0 - 2))
         self.current, self.stopped = m, False

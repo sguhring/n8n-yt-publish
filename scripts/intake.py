@@ -5,6 +5,10 @@ and up to two thumbnails (A and B, in file-name order). The script finds them, r
 the text file, links or copies the files into work/ (n8n may only read files inside
 the repo) and prints a single JSON object on stdout; progress goes to stderr.
 
+A folder with several videos: telegram_check.py sends each video's own path. For one of
+several videos only files named after it are its own: hora-short1.txt (text) and
+hora-short1-cover.jpg / "hora-short1 B.png" (thumbnails) belong to hora-short1.mp4.
+
 Usage:
     python scripts/intake.py --path-hex <hex of the UTF-8 path> [--repo <repo>]
     python scripts/intake.py --path "C:/Users/me/Videos/clip-17"
@@ -331,12 +335,16 @@ def parse_meta(text: str) -> dict:
     }
 
 
+def videos_in(folder: Path) -> list[Path]:
+    return sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT), key=natural_key)
+
+
 def pick_video(target: Path) -> tuple[Path, Path]:
     if target.is_file():
         if target.suffix.lower() not in VIDEO_EXT:
             raise IntakeError(f"{target.name} is not a video ({', '.join(sorted(VIDEO_EXT))}).")
         return target, target.parent
-    videos = sorted(p for p in target.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXT)
+    videos = videos_in(target)
     if not videos:
         raise IntakeError(f"No video in {target} ({', '.join(sorted(VIDEO_EXT))}).")
     if len(videos) > 1:
@@ -345,11 +353,26 @@ def pick_video(target: Path) -> tuple[Path, Path]:
     return videos[0], target
 
 
-def pick_meta(folder: Path, video: Path) -> Path | None:
+def belongs_to(p: Path, video: Path) -> bool:
+    """hora-short1.txt, hora-short1-cover.jpg, hora-short1 B.png belong to hora-short1.mp4
+    (not hora-short10-cover.jpg: the name must go on with a non-alphanumeric character)."""
+    stem, own = p.stem.lower(), video.stem.lower()
+    return stem == own or (stem.startswith(own) and not stem[len(own)].isalnum())
+
+
+def pick_meta(folder: Path, video: Path, shared: bool = False) -> Path | None:
+    """The text file for this video. In a folder with several videos (shared=True) only a file
+    named after the video counts; a folder-wide meta.txt would give every video the same text."""
     texts = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in TEXT_EXT)
     for candidate in texts:
         if candidate.stem.lower() == video.stem.lower():
             return candidate
+    if shared:
+        own = [p for p in texts if belongs_to(p, video)]
+        if len(own) > 1:
+            names = ", ".join(p.name for p in own)
+            raise IntakeError(f"Several text files for {video.name} ({names}). Keep one, e.g. {video.stem}.txt.")
+        return own[0] if own else None
     named = [p for p in texts if p.stem.lower() in META_NAMES]
     if len(named) == 1:
         return named[0]
@@ -506,11 +529,17 @@ def intake(target: Path, repo: Path, options_text: str = "", overrides: dict | N
 
     warnings: list[str] = []
     video, folder = pick_video(target)
-    meta_file = pick_meta(folder, video)
+    shared = len(videos_in(folder)) > 1  # one of several videos: only files named after it are its own
+    meta_file = pick_meta(folder, video, shared)
     meta = parse_meta(read_text(meta_file)) if meta_file else parse_meta("")
     if meta_file:
         log(f"read {meta_file.name}")
+    elif shared and any(p.suffix.lower() in TEXT_EXT for p in folder.iterdir() if p.is_file()):
+        warnings.append(f"No text file named after {video.name} (e.g. {video.stem}.txt); the folder has "
+                        f"several videos, so other text files are not used for it.")
     images = sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXT), key=natural_key)
+    if shared:
+        images = [p for p in images if belongs_to(p, video)]
     if len(images) > 2:
         warnings.append(f"{len(images)} images in the folder; used {images[0].name} (A) and {images[1].name} (B).")
 
