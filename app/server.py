@@ -68,6 +68,8 @@ STEPS = [
      "nodes": ["Thumbnail A?", "Read thumbnail A", "Set thumbnail A"], "work": "Set thumbnail A", "upload_only": True},
     {"key": "visibility", "label": "Visibility / schedule", "hint": "public, unlisted or publish date",
      "nodes": ["Make it visible?", "Set visibility"], "work": "Set visibility", "upload_only": True},
+    {"key": "tiktok", "label": "TikTok", "hint": "through Buffer, only if chosen",
+     "nodes": ["TikTok too?", "Post to TikTok (Buffer)", "Parse TikTok"], "work": "Parse TikTok", "upload_only": True},
     {"key": "log", "label": "Reply and log", "hint": "logs/runs.csv",
      "nodes": ["Build reply", "Result (shown in the app)", "Build log line", "To CSV text", "Append to logs/runs.csv"],
      "work": "Append to logs/runs.csv", "upload_only": True},
@@ -115,7 +117,7 @@ def hexjson(obj: dict) -> str:
 def clean_job(raw: dict) -> dict:
     """Only the known fields, as strings, with the same limits the page shows."""
     limits = {"path": 1000, "options": 200, "title": 100, "description": 5000, "tags": 600,
-              "instructions": 2000, "channel": 60, "related": 200}
+              "instructions": 2000, "channel": 60, "related": 200, "tiktok": 10}
     job = {}
     for key, limit in limits.items():
         value = raw.get(key)
@@ -244,11 +246,12 @@ class Run:
         self.result = {
             "intake": {k: intake.get(k) for k in ("ok", "error", "file_name", "is_short", "duration_s", "channel",
                                                   "privacy", "privacy_source", "publish_at_local", "related",
-                                                  "missing", "warnings", "thumbnails",
+                                                  "tiktok", "missing", "warnings", "thumbnails",
                                                   "meta_file")} if intake else None,
             "final": final,
             "reply": {"text": re.sub(r"<[^>]+>", "", reply.get("text", "")).replace("&lt;", "<").replace("&gt;", ">")
-                      .replace("&amp;", "&"), "videoId": reply.get("videoId"), "outcome": reply.get("outcome")}
+                      .replace("&amp;", "&"), "videoId": reply.get("videoId"), "outcome": reply.get("outcome"),
+                      "tiktok": reply.get("tiktok")}
             if reply else None,
         }
         err = ((data or {}).get("data") or {}).get("resultData", {}).get("error") if data else None
@@ -410,6 +413,7 @@ class Handler(BaseHTTPRequestHandler):
                 "channels": channels(), "default_channel": env.get("DEFAULT_CHANNEL", ""),
                 "default_privacy": env.get("DEFAULT_PRIVACY", "private") or "private",
                 "default_related": env.get("DEFAULT_RELATED", "latest") or "latest",
+                "tiktok_ready": bool(env.get("BUFFER_API_KEY", "").strip()),  # the key itself never leaves here
                 "steps": [{k: s[k] for k in ("key", "label", "hint")} | {"upload_only": bool(s.get("upload_only"))}
                           for s in STEPS],
                 "last_folder": load_prefs().get("last_folder", ""),

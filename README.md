@@ -44,6 +44,7 @@
 - **Checked output**: the LLM answers in JSON against a schema; code then enforces YouTube's limits (title 100 characters, description 5000 bytes, tags 500 characters), the channel's footer, hashtags and fixed tags.
 - **Private first**: every video is uploaded private, gets its thumbnail, and only then turns public, unlisted or scheduled, so it never shows without its thumbnail.
 - **Scheduling in plain words**: `18.11. 18:00`, `morgen 18 Uhr`, `Freitag 9:30`, `mañana a las 18:00`.
+- **TikTok too, if you ask**: `tiktok` after the path posts the same video on TikTok with its own caption, at once or at the same publish date, through [Buffer](https://buffer.com)'s free plan.
 - **Shorts link back**: the channel's newest long video is linked at the top of every Short's description.
 - **Stop from your phone**: `/stop` ends a run and any n8n left running.
 - **No server left running**: n8n starts for the job and exits; no tunnel and nothing reachable from the internet for the Telegram and desktop routes.
@@ -62,10 +63,11 @@ flowchart TD
   T --> R[Channel rules<br/>limits, footer, tags, linked video]
   R --> U[Upload to YouTube as private<br/>then set the thumbnail]
   U --> V[Make it visible: as asked,<br/>at the scheduled time,<br/>or after approval on Telegram]
-  V --> G[(logs/runs.csv)]
+  V --> TK[TikTok through Buffer,<br/>only if asked for]
+  TK --> G[(logs/runs.csv)]
 ```
 
-n8n is the orchestrator: every step is a node you can open in the n8n editor. Python does only what n8n has no node for: reading the folder (`intake.py`), speech-to-text (`transcribe.py`) and rendering a thumbnail when none is supplied (`thumbnail.py`). Each script prints one JSON object back to n8n.
+n8n is the orchestrator: every step is a node you can open in the n8n editor. Python does only what n8n has no node for: reading the folder (`intake.py`), speech-to-text (`transcribe.py`), rendering a thumbnail when none is supplied (`thumbnail.py`) and posting to TikTok through Buffer (`tiktok.py`). Each script prints one JSON object back to n8n.
 
 Every step, the design choices and the test log are in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
@@ -80,6 +82,7 @@ You need Windows 10 or 11 for the shortcuts and the desktop app (the workflows t
 | ffmpeg | video frames and duration | `winget install Gyan.FFmpeg` |
 | Ollama and a chat model | title, description, tags | `ollama pull gemma4` |
 | Google Cloud project | upload through the YouTube Data API v3 | OAuth client, see [setup](docs/setup.md#youtube-upload-thumbnail-publish) |
+| Buffer account (optional) | posting on TikTok too | free plan and API key, see [setup](docs/setup.md#6-tiktok-through-buffer-optional) |
 | Telegram bot | the message route, alerts, approval | @BotFather, see [setup](docs/setup.md#telegram-preview-approval-alerts) |
 
 ```powershell
@@ -104,6 +107,8 @@ Then open n8n once (`.\start-n8n.ps1`, <http://localhost:5678>) and fill in the 
    "C:\Videos\short 12" public              or unlisted
    "C:\Videos\short 12" morgen 18 Uhr       private until then, then public
    "C:\Videos\short 12" no link             no linked video at the top
+   "C:\Videos\short 12" public tiktok       on TikTok too (also with a date)
+   "C:\Videos\short 12" tiktok draft        TikTok only as a draft in Buffer
    ```
 
 2. Double-click **YouTube upload (Telegram)**. For each path the bot says what it found, then sends the result with a YouTube Studio link. Paths wait in Telegram for 24 hours, so you can send them from your phone and run the shortcut later.
@@ -130,6 +135,8 @@ Privacy: public
 Publish: 18.11.2026 18:00
 Related: https://youtu.be/VIDEO_ID
 Prompt: Title as a question, mention the cooking time
+TikTok: yes
+TikTok caption: 6½ minutes, not 7 🥚 #eggs #kitchentips
 Description:
 Everything from here on is the description,
 over as many lines as you like.
@@ -161,6 +168,7 @@ Start n8n with `.\start-n8n.ps1 -Tunnel`, activate the workflow "YouTube publish
 | the video public or unlisted at once | `public` or `unlisted` after the path, `Privacy:` in `meta.txt`, or the switch in the app |
 | it to go public later | a date and time after the path, `Publish:` in `meta.txt`, or **publish at** in the app (at least 15 minutes ahead, PC clock) |
 | another linked video, or none | a YouTube link after the path or in `Related:`; `no link` for none |
+| it on TikTok too | `tiktok` or `tiktok draft` after the path, `TikTok: yes` in `meta.txt`, the TikTok field in the app, or `DEFAULT_TIKTOK=shorts` in `.env` |
 | to steer the AI for one video | `Prompt:` in `meta.txt`, the app's **Prompt for the LLM** field, or `clip.txt` next to the video in `inbox/` |
 | another default visibility | `DEFAULT_PRIVACY=private`, `unlisted` or `public` in `.env` |
 | no linked video by default | `DEFAULT_RELATED=none` |
@@ -179,7 +187,8 @@ app/              desktop app: server.py (local only, token-protected) + index.h
 channels/         one JSON per YouTube channel; example.json is a made-up demo, your own stay local
 docs/             setup.md, how-it-works.md, power-automate-mapping.md, images
 scripts/          intake.py (folder check, visibility, dates, linked video), transcribe.py,
-                  thumbnail.py, telegram_check.py (reads the bot, runs n8n once per path, /stop)
+                  thumbnail.py, telegram_check.py (reads the bot, runs n8n once per path, /stop),
+                  tiktok.py (posts to TikTok through Buffer)
 setup/            credential-stubs.json (names and ids only, no secrets), shortcut and task scripts
 workflows/        the six n8n workflows: Telegram, desktop upload and draft, folder drop, error handler, ping
 start-n8n.ps1     starts n8n with the right settings (-Tunnel for the approval buttons)
@@ -193,6 +202,7 @@ upload-from-telegram.cmd   what the Telegram shortcut runs
 - **Private until audited**: YouTube locks uploads from API projects that have not passed its API compliance audit to private. The workflow says so and links to Studio, where you publish by hand.
 - **Thumbnails** need a verified channel.
 - **Shorts "Related video"** has no API: the link goes into the description, and the reply names the video to pick in Studio.
+- **TikTok** goes through Buffer, because TikTok's own API is only open to reviewed apps, not to personal tools. Videos up to 10 minutes and 1 GB; a TikTok post is public as soon as it is sent. The folder-drop workflow does not post to TikTok.
 - **Quota**: the default YouTube API quota allows only a handful of uploads per day.
 - **`/stop` needs the shortcut's window**: nothing listens to the bot while it is closed. A `/stop` sent then acts on the next double-click.
 

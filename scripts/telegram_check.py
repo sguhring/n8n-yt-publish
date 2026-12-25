@@ -184,6 +184,7 @@ def n8n_env(message: dict) -> dict:
     # (Ollama loading a model, a second n8n open): the first Code node then times out
     env.setdefault("N8N_RUNNERS_GRANT_TOKEN_TTL", "180")
     env.pop("TELEGRAM_BOT_TOKEN", None)  # n8n uses its own credential store
+    env.pop("BUFFER_API_KEY", None)      # scripts/tiktok.py reads it from .env itself
     return env
 
 

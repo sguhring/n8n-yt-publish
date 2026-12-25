@@ -35,9 +35,9 @@
     },
     {
       "parameters": {
-        "content": "## 3 · Upload, set visibility, reply, log\nUpload to YouTube as **private**, set thumbnail A, then switch to the wanted visibility (word after the path in the message, `Privacy:` in the text file, or `DEFAULT_PRIVACY`), so a public video never shows without its thumbnail. A date and time (`18.11. 18:00`) schedules it instead: private until then, then public (YouTube's publishAt). The YouTube API takes one thumbnail per video, so B is for A/B testing in YouTube Studio (long videos only; Shorts have no thumbnail test). Reply in Telegram with links, append a line to `logs/runs.csv`.",
+        "content": "## 3 · Upload, set visibility, TikTok, reply, log\nUpload to YouTube as **private**, set thumbnail A, then switch to the wanted visibility (word after the path in the message, `Privacy:` in the text file, or `DEFAULT_PRIVACY`), so a public video never shows without its thumbnail. A date and time (`18.11. 18:00`) schedules it instead: private until then, then public (YouTube's publishAt). The YouTube API takes one thumbnail per video, so B is for A/B testing in YouTube Studio (long videos only; Shorts have no thumbnail test). Reply in Telegram with links, append a line to `logs/runs.csv`.\n\n**TikTok** (only if asked for): `scripts/tiktok.py` sends the same file to Buffer, which posts it with the caption, at the publish date if there is one. It runs after YouTube, so a problem there never affects the YouTube upload.",
         "height": 640,
-        "width": 2980,
+        "width": 3640,
         "color": 4
       },
       "id": "81ab8991-a8e6-5137-83b0-a5bb1785257f",
@@ -110,7 +110,7 @@
     {
       "parameters": {
         "chatId": "={{ $('Read message').first().json.chatId }}",
-        "text": "=📂 <b>Send me the path of a folder.</b>\nIn Explorer: select the folder, press Ctrl+Shift+C (copy as path), paste it here.\n\nThe folder holds:\n• one video (mp4, mov, mkv, webm, m4v)\n• optional <code>meta.txt</code> with <code>Title:</code>, <code>Tags:</code>, <code>Description:</code>. Whatever is missing, the local LLM writes.\n• up to two thumbnails (jpg, png): A = first by file name, B = second\n\nVisibility: <b>private</b> unless you add <code>public</code> or <code>unlisted</code> after the path, or a <code>Privacy:</code> line in meta.txt.\nSchedule: add a date and time after the path, e.g. <code>18.11. 18:00</code> or <code>morgen 18 Uhr</code> (PC clock), or a <code>Publish:</code> line in meta.txt. It stays private until then and goes public by itself.",
+        "text": "=📂 <b>Send me the path of a folder.</b>\nIn Explorer: select the folder, press Ctrl+Shift+C (copy as path), paste it here.\n\nThe folder holds:\n• one video (mp4, mov, mkv, webm, m4v)\n• optional <code>meta.txt</code> with <code>Title:</code>, <code>Tags:</code>, <code>Description:</code>. Whatever is missing, the local LLM writes.\n• up to two thumbnails (jpg, png): A = first by file name, B = second\n\nVisibility: <b>private</b> unless you add <code>public</code> or <code>unlisted</code> after the path, or a <code>Privacy:</code> line in meta.txt.\nSchedule: add a date and time after the path, e.g. <code>18.11. 18:00</code> or <code>morgen 18 Uhr</code> (PC clock), or a <code>Publish:</code> line in meta.txt. It stays private until then and goes public by itself.\nTikTok: add <code>tiktok</code> after the path to post it there too (at the same date, if you gave one), or <code>tiktok draft</code> for a draft in Buffer.",
         "additionalFields": {
           "appendAttribution": false,
           "parse_mode": "HTML",
@@ -147,7 +147,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// intake.py prints one JSON object on stdout; its logs go to stderr\nconst { stdout, stderr, exitCode } = $input.first().json;\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet r;\ntry {\n  r = JSON.parse(String(stdout || '').trim().split(/\\r?\\n/).pop());\n} catch (e) {\n  r = { ok: false, error: `intake.py returned no result (exit ${exitCode}): ${String(stderr || '').slice(-300)}` };\n}\nif (!r.ok) {\n  return [{ json: { ok: false, error: r.error, errorText: `❌ <b>Nothing uploaded.</b>\\n${esc(r.error)}` } }];\n}\n\nconst missing = r.missing || [];\nconst model = $env.OLLAMA_MODEL || 'gemma4:latest';\nconst field = (key, extra = '') => missing.includes(key)\n  ? '➖ missing, the local LLM writes it'\n  : (r.field_source || {})[key] === 'app' ? `✅ typed in the app${extra}` : `✅ from ${esc(r.meta_file)}${extra}`;\nconst thumbs = (r.thumbnails || []).map((t) => `${t.label} = ${esc(t.name)}`).join(', ') || 'none, YouTube picks a frame';\nconst rl = r.related || {};\nconst linked = (rl.mode === 'video' ? esc(rl.video_id) : rl.mode === 'latest' ? 'latest long video on the channel' : 'none')\n  + (rl.source ? ` (${esc(rl.source)})` : '');\nconst lines = [\n  `📂 <b>${esc(r.file_name)}</b>`,\n  `${r.is_short ? 'Short' : 'Video'} · ${Math.round(r.duration_s)} s · ${r.size_mb} MB · channel ${esc(r.channel)}`,\n  '',\n  `<i>Title:</i> ${field('title')}`,\n  `<i>Description:</i> ${field('description')}`,\n  `<i>Tags:</i> ${field('tags', ` (${(r.tags || []).length})`)}`,\n  `<i>Thumbnails:</i> ${thumbs}`,\n  `<i>Linked video:</i> ${linked}`,\n  `<i>Visibility:</i> ${r.publish_at ? `private until ${esc(r.publish_at_local)}, then public` : esc(r.privacy)} (${esc(r.privacy_source)})`,\n  ...(r.warnings || []).map((w) => `⚠️ ${esc(w)}`),\n  '',\n  (missing.length ? `Next: transcribe, let ${esc(model)} write the missing parts (1 to 2 minutes), then upload` : 'Next: upload')\n    + (r.publish_at ? `, set the thumbnail, then schedule it for ${esc(r.publish_at_local)}.`\n      : r.privacy === 'private' ? ' as private.' : `, set the thumbnail, then make it ${esc(r.privacy)}.`),\n];\nreturn [{ json: { ...r, statusText: lines.join('\\n') } }];\n"
+        "jsCode": "// intake.py prints one JSON object on stdout; its logs go to stderr\nconst { stdout, stderr, exitCode } = $input.first().json;\nconst esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nlet r;\ntry {\n  r = JSON.parse(String(stdout || '').trim().split(/\\r?\\n/).pop());\n} catch (e) {\n  r = { ok: false, error: `intake.py returned no result (exit ${exitCode}): ${String(stderr || '').slice(-300)}` };\n}\nif (!r.ok) {\n  return [{ json: { ok: false, error: r.error, errorText: `❌ <b>Nothing uploaded.</b>\\n${esc(r.error)}` } }];\n}\n\nconst missing = r.missing || [];\nconst model = $env.OLLAMA_MODEL || 'gemma4:latest';\nconst field = (key, extra = '') => missing.includes(key)\n  ? '➖ missing, the local LLM writes it'\n  : (r.field_source || {})[key] === 'app' ? `✅ typed in the app${extra}` : `✅ from ${esc(r.meta_file)}${extra}`;\nconst thumbs = (r.thumbnails || []).map((t) => `${t.label} = ${esc(t.name)}`).join(', ') || 'none, YouTube picks a frame';\nconst rl = r.related || {};\nconst linked = (rl.mode === 'video' ? esc(rl.video_id) : rl.mode === 'latest' ? 'latest long video on the channel' : 'none')\n  + (rl.source ? ` (${esc(rl.source)})` : '');\nconst tk = r.tiktok || {};\nconst tkWhat = tk.mode === 'draft' ? 'draft in Buffer' : r.publish_at ? 'posted at the same time' : 'posted right after the upload';\nconst lines = [\n  `📂 <b>${esc(r.file_name)}</b>`,\n  `${r.is_short ? 'Short' : 'Video'} · ${Math.round(r.duration_s)} s · ${r.size_mb} MB · channel ${esc(r.channel)}`,\n  '',\n  `<i>Title:</i> ${field('title')}`,\n  `<i>Description:</i> ${field('description')}`,\n  `<i>Tags:</i> ${field('tags', ` (${(r.tags || []).length})`)}`,\n  `<i>Thumbnails:</i> ${thumbs}`,\n  `<i>Linked video:</i> ${linked}`,\n  `<i>Visibility:</i> ${r.publish_at ? `private until ${esc(r.publish_at_local)}, then public` : esc(r.privacy)} (${esc(r.privacy_source)})`,\n  ...(tk.enabled ? [`<i>TikTok:</i> ${tkWhat} (${esc(tk.source)})`] : []),\n  ...(r.warnings || []).map((w) => `⚠️ ${esc(w)}`),\n  '',\n  (missing.length ? `Next: transcribe, let ${esc(model)} write the missing parts (1 to 2 minutes), then upload` : 'Next: upload')\n    + (r.publish_at ? `, set the thumbnail, then schedule it for ${esc(r.publish_at_local)}.`\n      : r.privacy === 'private' ? ' as private.' : `, set the thumbnail, then make it ${esc(r.privacy)}.`),\n];\nreturn [{ json: { ...r, statusText: lines.join('\\n') } }];\n"
       },
       "id": "a8d9ac7d-7f0d-5027-951e-333fe6c8ec7a",
       "name": "Parse intake",
@@ -400,7 +400,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Fields from the text file win; the LLM only fills the gaps. YouTube's limits apply to both.\nconst it = $('Parse intake').first().json;\nconst ch = $('Parse channel config').first().json.data;\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst ai = ran('Write missing metadata (local LLM)')\n  ? ($('Write missing metadata (local LLM)').first().json.output || {})\n  : {};\n\nconst oneLine = (s) => String(s ?? '').replace(/[<>]/g, '').replace(/\\s+/g, ' ').trim();\nconst bytes = (s) => encodeURIComponent(s).replace(/%[0-9A-F]{2}/gi, 'x').length;\nconst fold = (s) => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase(); // 'café' == 'cafe'\nconst source = {};\n\n// Title: max 100 characters, no angle brackets (YouTube rejects them)\nconst fs = it.field_source || {};  // 'app' = typed in the desktop app, 'file' = meta.txt\nlet title = oneLine(it.title);\nsource.title = fs.title === 'app' ? 'app' : 'file';\nif (!title) { title = oneLine(ai.title) || it.base_name; source.title = 'llm'; }\nif (title.length > 100) title = title.slice(0, 99).replace(/\\s+\\S*$/, '') + '…';\n\n// Description: the uploader's text as written; a generated one gets chapters, hashtags and the channel footer\nlet description;\nif (it.description) {\n  description = String(it.description).replace(/[<>]/g, '').trim();\n  source.description = fs.description === 'app' ? 'app' : 'file';\n} else {\n  const parts = [String(ai.description || '').replace(/[<>]/g, '').trim()];\n  const chapters = Array.isArray(ai.chapters) ? ai.chapters : [];\n  if (!it.is_short && chapters.length >= 3 && /^0?0:00$/.test(String(chapters[0].time).trim())) {\n    parts.push(chapters.map((c) => `${String(c.time).trim()} ${oneLine(c.title)}`).join('\\n'));\n  }\n  if (ch.hashtags?.length) parts.push(ch.hashtags.join(' '));\n  if (ch.description_footer) parts.push(ch.description_footer);\n  description = parts.filter(Boolean).join('\\n\\n');\n  source.description = 'llm';\n}\n// Linked video at the top of the description (Shorts: the latest long video by default)\nconst link = ran('Pick linked video') ? $('Pick linked video').first().json : null;\nif (link && link.ok && !description.includes(link.id)) {\n  const lang = String(ch.metadata_language || '').slice(0, 2);\n  const label = ch.related_label\n    || ({ es: '▶ Video completo', de: '▶ Ganzes Video', pt: '▶ Vídeo completo', fr: '▶ Vidéo complète' }[lang] || '▶ Full video');\n  const head = (oneLine(link.title) ? `${label}: ${oneLine(link.title)}` : `${label}:`) + `\\n${link.url}`;\n  description = [head, description].filter(Boolean).join('\\n\\n');\n}\nwhile (bytes(description) > 5000) description = description.slice(0, -50);  // cuts the end, the link stays\n\n// Tags: the uploader's list, or channel defaults + LLM tags; YouTube counts quotes around\n// tags with spaces and the commas between them, total max 500 characters\nconst fromFile = (it.tags || []).length > 0;\nsource.tags = fromFile ? (fs.tags === 'app' ? 'app' : 'file') : 'llm';\nconst tagList = [];\nlet budget = 0;\nfor (const raw of fromFile ? it.tags : [...(ch.default_tags || []), ...(ai.tags || [])]) {\n  const tag = oneLine(raw).replace(/[,#]/g, '').slice(0, 60);\n  if (!tag || tagList.some((x) => fold(x) === fold(tag))) continue;\n  const cost = tag.length + (tag.includes(' ') ? 2 : 0) + (tagList.length ? 1 : 0);\n  if (budget + cost > 480) break;\n  tagList.push(tag);\n  budget += cost;\n}\n\nconst thumbs = it.thumbnails || [];\nreturn [{\n  json: {\n    channel: it.channel,\n    channelName: ch.display_name || it.channel,\n    fileName: it.file_name,\n    videoPath: it.video_path,\n    isShort: it.is_short,\n    duration: it.duration_s,\n    title,\n    description,\n    tagList,\n    tags: tagList.join(','),\n    source,\n    model: $env.OLLAMA_MODEL || 'gemma4:latest',\n    metaFile: it.meta_file,\n    thumbA: thumbs[0] || null,\n    thumbB: thumbs[1] || null,\n    privacy: it.privacy || 'private',\n    privacySource: it.privacy_source || 'default',\n    related: link\n      ? { ok: Boolean(link.ok), id: link.id || null, title: link.title || '', url: link.url || null,\n          mode: link.mode, source: link.source, note: (link.ok ? link.warning : link.reason) || null }\n      : { ok: false, mode: (it.related || {}).mode || 'none', source: (it.related || {}).source || '' },\n    publishAt: it.publish_at || null,\n    publishAtLocal: it.publish_at_local || null,\n    categoryId: String(ch.category_id || '22'),\n    defaultLanguage: ch.metadata_language || 'en',\n    madeForKids: Boolean(ch.made_for_kids),\n  },\n}];\n"
+        "jsCode": "// Fields from the text file win; the LLM only fills the gaps. YouTube's limits apply to both.\nconst it = $('Parse intake').first().json;\nconst ch = $('Parse channel config').first().json.data;\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst ai = ran('Write missing metadata (local LLM)')\n  ? ($('Write missing metadata (local LLM)').first().json.output || {})\n  : {};\n\nconst oneLine = (s) => String(s ?? '').replace(/[<>]/g, '').replace(/\\s+/g, ' ').trim();\nconst bytes = (s) => encodeURIComponent(s).replace(/%[0-9A-F]{2}/gi, 'x').length;\nconst fold = (s) => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase(); // 'café' == 'cafe'\nconst source = {};\n\n// Title: max 100 characters, no angle brackets (YouTube rejects them)\nconst fs = it.field_source || {};  // 'app' = typed in the desktop app, 'file' = meta.txt\nlet title = oneLine(it.title);\nsource.title = fs.title === 'app' ? 'app' : 'file';\nif (!title) { title = oneLine(ai.title) || it.base_name; source.title = 'llm'; }\nif (title.length > 100) title = title.slice(0, 99).replace(/\\s+\\S*$/, '') + '…';\n\n// Description: the uploader's text as written; a generated one gets chapters, hashtags and the channel footer\nlet description;\nif (it.description) {\n  description = String(it.description).replace(/[<>]/g, '').trim();\n  source.description = fs.description === 'app' ? 'app' : 'file';\n} else {\n  const parts = [String(ai.description || '').replace(/[<>]/g, '').trim()];\n  const chapters = Array.isArray(ai.chapters) ? ai.chapters : [];\n  if (!it.is_short && chapters.length >= 3 && /^0?0:00$/.test(String(chapters[0].time).trim())) {\n    parts.push(chapters.map((c) => `${String(c.time).trim()} ${oneLine(c.title)}`).join('\\n'));\n  }\n  if (ch.hashtags?.length) parts.push(ch.hashtags.join(' '));\n  if (ch.description_footer) parts.push(ch.description_footer);\n  description = parts.filter(Boolean).join('\\n\\n');\n  source.description = 'llm';\n}\n// Linked video at the top of the description (Shorts: the latest long video by default)\nconst link = ran('Pick linked video') ? $('Pick linked video').first().json : null;\nif (link && link.ok && !description.includes(link.id)) {\n  const lang = String(ch.metadata_language || '').slice(0, 2);\n  const label = ch.related_label\n    || ({ es: '▶ Video completo', de: '▶ Ganzes Video', pt: '▶ Vídeo completo', fr: '▶ Vidéo complète' }[lang] || '▶ Full video');\n  const head = (oneLine(link.title) ? `${label}: ${oneLine(link.title)}` : `${label}:`) + `\\n${link.url}`;\n  description = [head, description].filter(Boolean).join('\\n\\n');\n}\nwhile (bytes(description) > 5000) description = description.slice(0, -50);  // cuts the end, the link stays\n\n// Tags: the uploader's list, or channel defaults + LLM tags; YouTube counts quotes around\n// tags with spaces and the commas between them, total max 500 characters\nconst fromFile = (it.tags || []).length > 0;\nsource.tags = fromFile ? (fs.tags === 'app' ? 'app' : 'file') : 'llm';\nconst tagList = [];\nlet budget = 0;\nfor (const raw of fromFile ? it.tags : [...(ch.default_tags || []), ...(ai.tags || [])]) {\n  const tag = oneLine(raw).replace(/[,#]/g, '').slice(0, 60);\n  if (!tag || tagList.some((x) => fold(x) === fold(tag))) continue;\n  const cost = tag.length + (tag.includes(' ') ? 2 : 0) + (tagList.length ? 1 : 0);\n  if (budget + cost > 480) break;\n  tagList.push(tag);\n  budget += cost;\n}\n\n// TikTok (through Buffer): the text file's own caption, else the title and up to 5 hashtags.\n// The job reaches the shell only as hex; a caption from the text file goes by file, it can be long.\nconst tk = it.tiktok || {};\nconst tiktok = { enabled: Boolean(tk.enabled), mode: tk.mode || 'no', source: tk.source || '', skip: tk.skip || null };\nif (tiktok.enabled) {\n  const hashtags = [];\n  for (const raw of [...(ch.hashtags || []), ...tagList]) {\n    const h = '#' + String(raw).normalize('NFC').replace(/[^\\p{L}\\p{N}_]+/gu, '');\n    if (h.length < 3 || h.length > 40 || hashtags.some((x) => fold(x) === fold(h))) continue;\n    hashtags.push(h);\n    if (hashtags.length >= 5) break;\n  }\n  const plain = title.replace(/#[\\p{L}\\p{N}_]+/gu, '').replace(/\\s+/g, ' ').trim();  // \"#Shorts\" is for YouTube\n  tiktok.caption = tk.caption || [plain, hashtags.join(' ')].filter(Boolean).join('\\n\\n');\n  const job = { video: it.video_path, mode: tiktok.mode, publish_at: it.publish_at || null, account: ch.tiktok_account || '',\n    ...(tk.caption_file ? { caption_file: tk.caption_file } : { caption: tiktok.caption }) };\n  tiktok.jobHex = encodeURIComponent(JSON.stringify(job)).replace(/%([0-9A-F]{2})|([\\s\\S])/g,\n    (m, h, c) => (h ? h.toLowerCase() : c.charCodeAt(0).toString(16).padStart(2, '0')));\n}\n\nconst thumbs = it.thumbnails || [];\nreturn [{\n  json: {\n    channel: it.channel,\n    channelName: ch.display_name || it.channel,\n    fileName: it.file_name,\n    videoPath: it.video_path,\n    isShort: it.is_short,\n    duration: it.duration_s,\n    title,\n    description,\n    tagList,\n    tags: tagList.join(','),\n    source,\n    model: $env.OLLAMA_MODEL || 'gemma4:latest',\n    metaFile: it.meta_file,\n    thumbA: thumbs[0] || null,\n    thumbB: thumbs[1] || null,\n    privacy: it.privacy || 'private',\n    privacySource: it.privacy_source || 'default',\n    related: link\n      ? { ok: Boolean(link.ok), id: link.id || null, title: link.title || '', url: link.url || null,\n          mode: link.mode, source: link.source, note: (link.ok ? link.warning : link.reason) || null }\n      : { ok: false, mode: (it.related || {}).mode || 'none', source: (it.related || {}).source || '' },\n    publishAt: it.publish_at || null,\n    publishAtLocal: it.publish_at_local || null,\n    tiktok,\n    categoryId: String(ch.category_id || '22'),\n    defaultLanguage: ch.metadata_language || 'en',\n    madeForKids: Boolean(ch.made_for_kids),\n  },\n}];\n"
       },
       "id": "a90db37e-a1da-576a-8c7f-caab78d76395",
       "name": "Final metadata",
@@ -596,14 +596,75 @@
     },
     {
       "parameters": {
-        "jsCode": "const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst m = $('Final metadata').first().json;\nconst videoId = $('Upload to YouTube (private)').first().json.uploadId;\nconst studio = `https://studio.youtube.com/video/${videoId}/edit`;\nconst watch = `https://youtu.be/${videoId}`;\nconst from = (key) => (m.source[key] === 'app' ? 'typed in the app'\n  : m.source[key] === 'file' ? `from ${esc(m.metaFile)}` : `written by ${esc(m.model)}`);\n\nlet thumbA = 'none in the folder, YouTube picks a frame';\nif (m.thumbA) {\n  const res = ran('Set thumbnail A') ? $('Set thumbnail A').first().json : {};\n  thumbA = res.error\n    ? `${esc(m.thumbA.name)} NOT set: ${esc(String(res.error.message || res.error).slice(0, 150))}`\n    : `${esc(m.thumbA.name)} set`;\n}\nlet thumbB = null;\nif (m.thumbB) {\n  thumbB = m.isShort\n    ? `${esc(m.thumbB.name)} not used, YouTube has no thumbnail A/B test for Shorts`\n    : `${esc(m.thumbB.name)}: the API sets one thumbnail only, so add A and B in YouTube Studio under A/B testing`;\n}\n// Visibility: uploaded private; \"Set visibility\" switched it if something else was wanted\nlet header = '🔒 <b>Uploaded as private</b>';\nlet outcome = 'uploaded_private';\nif (m.privacy !== 'private') {\n  const res = ran('Set visibility') ? $('Set visibility').first().json : {};\n  const now = res.status && res.status.privacyStatus;\n  const want = m.publishAt ? `schedule it for ${esc(m.publishAtLocal)}` : `make it ${esc(m.privacy)}`;\n  if (res.error || !now) {\n    header = `❌ <b>Uploaded as private, could not ${want}</b>\\n`\n      + esc(String((res.error && (res.error.message || res.error)) || 'no answer from YouTube').slice(0, 200));\n    outcome = m.publishAt ? 'schedule_failed' : 'visibility_failed';\n  } else if (m.publishAt) {\n    if (now === 'private' && res.status.publishAt) {\n      header = `🗓️ <b>Scheduled</b>: private until ${esc(m.publishAtLocal)}, then public`;\n      outcome = 'scheduled';\n    } else {\n      header = `⚠️ <b>YouTube did not keep the publish date</b> (status ${esc(now)}). Set it in Studio.`;\n      outcome = 'schedule_failed';\n    }\n  } else if (now === m.privacy) {\n    header = m.privacy === 'public' ? '🌍 <b>Published</b>' : '🔗 <b>Uploaded as unlisted</b> (only people with the link)';\n    outcome = m.privacy === 'public' ? 'published' : 'uploaded_unlisted';\n  } else {\n    header = `⚠️ <b>YouTube kept it ${esc(now)}</b> (wanted ${esc(m.privacy)}). Uploads from API projects `\n      + \"that have not passed YouTube's audit stay private; change it in Studio.\";\n    outcome = 'visibility_locked';\n  }\n}\nconst rv = m.related || {};\nconst desc = m.description.length > 700 ? m.description.slice(0, 699) + '…' : m.description;\nconst lines = [\n  header,\n  `<b>${esc(m.title)}</b>`,\n  `${esc(m.channelName)} · ${m.isShort ? 'Short' : 'Video'} · ${Math.round(m.duration)} s`,\n  '',\n  `<i>Title:</i> ${from('title')}`,\n  `<i>Description:</i> ${from('description')}`,\n  `<i>Tags:</i> ${from('tags')}: ${esc(m.tagList.slice(0, 12).join(', '))}`,\n  `<i>Thumbnail A:</i> ${thumbA}`,\n  ...(thumbB ? [`<i>Thumbnail B:</i> ${thumbB}`] : []),\n  ...(rv.ok\n    ? [`<i>Linked video:</i> <a href=\"${rv.url}\">${esc(rv.title || rv.id)}</a>, at the top of the description`\n       + (m.isShort ? `. Shorts \"Related video\" has no API: pick it in Studio (id <code>${esc(rv.id)}</code>).` : '')\n       + (rv.note ? ` ⚠️ ${esc(rv.note)}` : '')]\n    : rv.mode && rv.mode !== 'none' ? [`<i>Linked video:</i> ⚠️ none added: ${esc(rv.note || 'lookup skipped')}`] : []),\n  `<i>Visibility:</i> ${m.publishAt ? `public from ${esc(m.publishAtLocal)}` : esc(m.privacy)} (${esc(m.privacySource)})`,\n  '',\n  esc(desc),\n  '',\n  `<a href=\"${studio}\">Open in YouTube Studio</a> · <a href=\"${watch}\">Watch</a>`,\n];\nreturn [{ json: { text: lines.join('\\n'), videoId, outcome } }];\n"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "243929be-5955-5b5c-b6e1-5059fac4fa0e",
+              "leftValue": "={{ Boolean(($('Final metadata').first().json.tiktok || {}).enabled) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1adc3dea-b7ec-53e1-84e8-9193345e6f9a",
+      "name": "TikTok too?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        5720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "command": "=\"{{ $('Read message').first().json.python }}\" \"{{ $('Read message').first().json.repo }}/scripts/tiktok.py\" post --job-hex {{ $('Final metadata').first().json.tiktok.jobHex }}"
+      },
+      "id": "e8c6e133-50e8-594a-8a20-5ea7f796bbf4",
+      "name": "Post to TikTok (Buffer)",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [
+        5940,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// tiktok.py prints one JSON object on stdout; progress goes to stderr\nconst { stdout, stderr, exitCode, error } = $input.first().json;\nlet r;\ntry {\n  r = JSON.parse(String(stdout || '').trim().split(/\\r?\\n/).pop());\n} catch (e) {\n  r = { ok: false, error: `tiktok.py returned no result (exit ${exitCode}): `\n    + String(stderr || (error && (error.message || error)) || '').slice(-300) };\n}\nreturn [{ json: { ok: Boolean(r.ok), status: r.status || null, postId: r.post_id || null, account: r.account || null,\n                  url: r.url || null, message: r.message || '', error: r.error || null } }];\n"
+      },
+      "id": "e9b4aea9-500c-557a-8b61-892f1c151449",
+      "name": "Parse TikTok",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        6160,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ran = (name) => { try { return $(name).isExecuted; } catch (e) { return false; } };\nconst m = $('Final metadata').first().json;\nconst videoId = $('Upload to YouTube (private)').first().json.uploadId;\nconst studio = `https://studio.youtube.com/video/${videoId}/edit`;\nconst watch = `https://youtu.be/${videoId}`;\nconst from = (key) => (m.source[key] === 'app' ? 'typed in the app'\n  : m.source[key] === 'file' ? `from ${esc(m.metaFile)}` : `written by ${esc(m.model)}`);\n\nlet thumbA = 'none in the folder, YouTube picks a frame';\nif (m.thumbA) {\n  const res = ran('Set thumbnail A') ? $('Set thumbnail A').first().json : {};\n  thumbA = res.error\n    ? `${esc(m.thumbA.name)} NOT set: ${esc(String(res.error.message || res.error).slice(0, 150))}`\n    : `${esc(m.thumbA.name)} set`;\n}\nlet thumbB = null;\nif (m.thumbB) {\n  thumbB = m.isShort\n    ? `${esc(m.thumbB.name)} not used, YouTube has no thumbnail A/B test for Shorts`\n    : `${esc(m.thumbB.name)}: the API sets one thumbnail only, so add A and B in YouTube Studio under A/B testing`;\n}\n// Visibility: uploaded private; \"Set visibility\" switched it if something else was wanted\nlet header = '🔒 <b>Uploaded as private</b>';\nlet outcome = 'uploaded_private';\nif (m.privacy !== 'private') {\n  const res = ran('Set visibility') ? $('Set visibility').first().json : {};\n  const now = res.status && res.status.privacyStatus;\n  const want = m.publishAt ? `schedule it for ${esc(m.publishAtLocal)}` : `make it ${esc(m.privacy)}`;\n  if (res.error || !now) {\n    header = `❌ <b>Uploaded as private, could not ${want}</b>\\n`\n      + esc(String((res.error && (res.error.message || res.error)) || 'no answer from YouTube').slice(0, 200));\n    outcome = m.publishAt ? 'schedule_failed' : 'visibility_failed';\n  } else if (m.publishAt) {\n    if (now === 'private' && res.status.publishAt) {\n      header = `🗓️ <b>Scheduled</b>: private until ${esc(m.publishAtLocal)}, then public`;\n      outcome = 'scheduled';\n    } else {\n      header = `⚠️ <b>YouTube did not keep the publish date</b> (status ${esc(now)}). Set it in Studio.`;\n      outcome = 'schedule_failed';\n    }\n  } else if (now === m.privacy) {\n    header = m.privacy === 'public' ? '🌍 <b>Published</b>' : '🔗 <b>Uploaded as unlisted</b> (only people with the link)';\n    outcome = m.privacy === 'public' ? 'published' : 'uploaded_unlisted';\n  } else {\n    header = `⚠️ <b>YouTube kept it ${esc(now)}</b> (wanted ${esc(m.privacy)}). Uploads from API projects `\n      + \"that have not passed YouTube's audit stay private; change it in Studio.\";\n    outcome = 'visibility_locked';\n  }\n}\n// TikTok through Buffer: runs after YouTube, so a problem here never affects the YouTube upload\nconst tk = m.tiktok || {};\nlet tiktok = null;\nconst tiktokLines = [];\nif (tk.enabled) {\n  tiktok = ran('Parse TikTok') ? $('Parse TikTok').first().json : { ok: false, error: 'the TikTok step did not run' };\n  if (tiktok.ok) {\n    tiktokLines.push(`<i>TikTok:</i> 📱 ${esc(tiktok.message)}` + (tiktok.url ? ` <a href=\"${esc(tiktok.url)}\">Open</a>` : ''));\n  } else {\n    tiktokLines.push(`<i>TikTok:</i> ❌ ${esc(String(tiktok.error || '').slice(0, 400))}`);\n  }\n} else if (tk.skip) {\n  tiktokLines.push(`<i>TikTok:</i> skipped, ${esc(tk.skip)}`);\n}\nconst rv = m.related || {};\nconst desc = m.description.length > 700 ? m.description.slice(0, 699) + '…' : m.description;\nconst lines = [\n  header,\n  `<b>${esc(m.title)}</b>`,\n  `${esc(m.channelName)} · ${m.isShort ? 'Short' : 'Video'} · ${Math.round(m.duration)} s`,\n  '',\n  `<i>Title:</i> ${from('title')}`,\n  `<i>Description:</i> ${from('description')}`,\n  `<i>Tags:</i> ${from('tags')}: ${esc(m.tagList.slice(0, 12).join(', '))}`,\n  `<i>Thumbnail A:</i> ${thumbA}`,\n  ...(thumbB ? [`<i>Thumbnail B:</i> ${thumbB}`] : []),\n  ...(rv.ok\n    ? [`<i>Linked video:</i> <a href=\"${rv.url}\">${esc(rv.title || rv.id)}</a>, at the top of the description`\n       + (m.isShort ? `. Shorts \"Related video\" has no API: pick it in Studio (id <code>${esc(rv.id)}</code>).` : '')\n       + (rv.note ? ` ⚠️ ${esc(rv.note)}` : '')]\n    : rv.mode && rv.mode !== 'none' ? [`<i>Linked video:</i> ⚠️ none added: ${esc(rv.note || 'lookup skipped')}`] : []),\n  `<i>Visibility:</i> ${m.publishAt ? `public from ${esc(m.publishAtLocal)}` : esc(m.privacy)} (${esc(m.privacySource)})`,\n  ...tiktokLines,\n  '',\n  esc(desc),\n  '',\n  `<a href=\"${studio}\">Open in YouTube Studio</a> · <a href=\"${watch}\">Watch</a>`,\n];\nreturn [{ json: { text: lines.join('\\n'), videoId, outcome, tiktok } }];\n"
       },
       "id": "6f86f8cc-c690-574c-92a0-c28caf5a8858",
       "name": "Build reply",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        5720,
+        6380,
         300
       ]
     },
@@ -623,7 +684,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        5940,
+        6600,
         300
       ],
       "credentials": {
@@ -635,14 +696,14 @@
     },
     {
       "parameters": {
-        "jsCode": "// One CSV line per run: timestamp,channel,file,video_id,title,outcome,detail,execution_id\nconst m = $('Final metadata').first().json;\nconst videoId = $('Upload to YouTube (private)').first().json.uploadId;\nconst generated = ['title', 'description', 'tags'].filter((k) => m.source[k] === 'llm');\nconst outcome = $('Build reply').first().json.outcome;\nconst detail = 'telegram' + (generated.length ? ' generated ' + generated.join('+') : '') + ` wanted ${m.publishAt ? 'public at ' + m.publishAt : m.privacy}`\n  + (m.related && m.related.ok ? ` linked ${m.related.id}` : '');\nconst q = (v) => `\"${String(v ?? '').replace(/\"/g, '\"\"').replace(/\\r?\\n/g, ' ')}\"`;\nconst line = [new Date().toISOString(), m.channel, q(m.fileName), videoId, q(m.title), outcome, q(detail), $execution.id].join(',') + '\\n';\nreturn [{ json: { line } }];\n"
+        "jsCode": "// One CSV line per run: timestamp,channel,file,video_id,title,outcome,detail,execution_id\nconst m = $('Final metadata').first().json;\nconst videoId = $('Upload to YouTube (private)').first().json.uploadId;\nconst generated = ['title', 'description', 'tags'].filter((k) => m.source[k] === 'llm');\nconst { outcome, tiktok } = $('Build reply').first().json;\nconst detail = 'telegram' + (generated.length ? ' generated ' + generated.join('+') : '') + ` wanted ${m.publishAt ? 'public at ' + m.publishAt : m.privacy}`\n  + (m.related && m.related.ok ? ` linked ${m.related.id}` : '')\n  + (tiktok ? ` tiktok ${tiktok.ok ? tiktok.status : 'failed'}` : m.tiktok && m.tiktok.skip ? ' tiktok skipped' : '');\nconst q = (v) => `\"${String(v ?? '').replace(/\"/g, '\"\"').replace(/\\r?\\n/g, ' ')}\"`;\nconst line = [new Date().toISOString(), m.channel, q(m.fileName), videoId, q(m.title), outcome, q(detail), $execution.id].join(',') + '\\n';\nreturn [{ json: { line } }];\n"
       },
       "id": "d9919e02-d832-52d2-8e50-96a1dfd7a914",
       "name": "Build log line",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        6160,
+        6820,
         300
       ]
     },
@@ -659,7 +720,7 @@
       "type": "n8n-nodes-base.convertToFile",
       "typeVersion": 1.1,
       "position": [
-        6380,
+        7040,
         300
       ]
     },
@@ -676,7 +737,7 @@
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1.1,
       "position": [
-        6600,
+        7260,
         300
       ]
     },
@@ -1068,7 +1129,7 @@
         ],
         [
           {
-            "node": "Build reply",
+            "node": "TikTok too?",
             "type": "main",
             "index": 0
           }
@@ -1079,7 +1140,7 @@
       "main": [
         [
           {
-            "node": "Build reply",
+            "node": "TikTok too?",
             "type": "main",
             "index": 0
           }
@@ -1186,6 +1247,46 @@
         [
           {
             "node": "Anything missing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "TikTok too?": {
+      "main": [
+        [
+          {
+            "node": "Post to TikTok (Buffer)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to TikTok (Buffer)": {
+      "main": [
+        [
+          {
+            "node": "Parse TikTok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse TikTok": {
+      "main": [
+        [
+          {
+            "node": "Build reply",
             "type": "main",
             "index": 0
           }

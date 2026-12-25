@@ -178,6 +178,14 @@
       </div>
       <div class="help" id="vishelp">Always uploaded private first. It only switches to unlisted or public after the thumbnail is set.</div>
 
+      <label for="tiktok">TikTok</label>
+      <select id="tiktok">
+        <option value="no">Not on TikTok</option>
+        <option value="post">Post on TikTok too</option>
+        <option value="draft">Only a draft in Buffer</option>
+      </select>
+      <div class="help" id="tiktokhelp"></div>
+
       <div class="actions">
         <button class="secondary" id="preview">Write missing text with AI</button>
         <span class="help" style="margin:0">checks everything, no upload</span>
@@ -216,7 +224,7 @@ const $ = (id) => document.getElementById(id);
 const FIELDS = ["title", "description", "tags", "instructions"];
 const LIMIT = { title: 100, description: 5000, tags: 500, instructions: 2000 };
 const origin = { title: "", description: "", tags: "", instructions: "" };   // "", "file", "ai", "you"
-let info = { steps: [] }, channelTouched = false, visTouched = false, polling = null, lastRunId = null, checked = null;
+let info = { steps: [] }, channelTouched = false, visTouched = false, tiktokTouched = false, polling = null, lastRunId = null, checked = null;
 
 async function api(path, body) {
   const opt = { headers: { "X-App-Token": TOKEN } };
@@ -258,6 +266,7 @@ function job() {
   if (channelTouched && $("channel").value) j.channel = $("channel").value;
   if ($("nolink").checked) j.related = "none";
   else if ($("related").value.trim()) j.related = $("related").value.trim();
+  if (tiktokTouched) j.tiktok = $("tiktok").value;   // otherwise the text file or DEFAULT_TIKTOK decides
   return j;
 }
 
@@ -282,6 +291,9 @@ async function check() {
   const rl = r.related || {};
   line(`Linked video: ${rl.mode === "video" ? rl.video_id : rl.mode === "latest" ? "latest long video on the channel" : "none"} (${rl.source})`);
   line(`Visibility: ${r.publish_at_local ? `private until ${r.publish_at_local}, then public` : r.privacy} (${r.privacy_source})`);
+  const tk = r.tiktok || {};
+  if (tk.enabled) line(`TikTok: ${tk.mode === "draft" ? "draft in Buffer" : r.publish_at_local ? "posted at the same time" : "posted right after the upload"} (${tk.source})`);
+  if (!tiktokTouched) { $("tiktok").value = tk.enabled ? tk.mode : "no"; syncTiktok(); }
   if ((r.missing || []).length) line(`The LLM will write: ${r.missing.join(", ")}`);
   for (const w of r.warnings || []) { const d = line("⚠️ " + w); d.className = "warn"; }
   // show what the text file holds, unless the field was typed or drafted here
@@ -351,6 +363,7 @@ function showResult(st) {
       `Linked video: ${rv.ok ? `${rv.title || rv.id}  ${rv.url}` : rv.mode === "none" ? "none" : "none added (" + (rv.note || "lookup skipped") + ")"}`,
       `Visibility: ${f.publishAtLocal ? "private until " + f.publishAtLocal + ", then public" : f.privacy}`,
       `Tags (${(f.tagList || []).length}): ${(f.tagList || []).join(", ")}`,
+      ...((f.tiktok || {}).enabled ? [`TikTok (${f.tiktok.mode === "draft" ? "draft in Buffer" : "post"}):`, f.tiktok.caption] : []),
     ].join("\n");
     return;
   }
@@ -363,6 +376,10 @@ function showResult(st) {
     for (const [label, url] of [["Watch", `https://youtu.be/${r.videoId}`], ["YouTube Studio", `https://studio.youtube.com/video/${r.videoId}/edit`]]) {
       const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = label; links.append(a);
     }
+  }
+  const tkUrl = (r.tiktok || {}).url;
+  if (/^https:\/\//.test(tkUrl || "")) {
+    const a = document.createElement("a"); a.href = tkUrl; a.target = "_blank"; a.rel = "noopener"; a.textContent = "TikTok"; links.append(a);
   }
 }
 
@@ -428,6 +445,16 @@ function syncVisibility() {
     : "Always uploaded private first. It only switches to unlisted or public after the thumbnail is set.";
 }
 
+function syncTiktok() {
+  const mode = $("tiktok").value;
+  const setup = mode !== "no" && !info.tiktok_ready;
+  $("tiktokhelp").textContent = setup
+    ? "Not set up yet: BUFFER_API_KEY is missing in .env (docs/setup.md, section 6)."
+    : mode === "post" ? "Public on TikTok right after the YouTube upload, or at the publish date. This does not depend on YouTube's visibility."
+    : mode === "draft" ? "The video and caption wait in Buffer until you publish them there." : "";
+  $("tiktokhelp").style.color = setup ? "var(--warn)" : "";
+}
+
 // ---------- wiring
 for (const k of FIELDS) $(k).addEventListener("input", () => { origin[k] = $(k).value ? "you" : ""; count(k); });
 $("channel").addEventListener("change", () => { channelTouched = true; });
@@ -447,6 +474,7 @@ $("schedule").addEventListener("change", () => { visTouched = true; syncVisibili
 $("when").addEventListener("change", () => { visTouched = true; });
 document.querySelectorAll("input[name=privacy]").forEach((el) => el.addEventListener("change", () => { visTouched = true; }));
 $("nolink").addEventListener("change", () => { $("related").disabled = $("nolink").checked; });
+$("tiktok").addEventListener("change", () => { tiktokTouched = true; syncTiktok(); });
 window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
 
 (async () => {
@@ -462,6 +490,7 @@ window.addEventListener("pagehide", () => navigator.sendBeacon("/api/bye"));
   drawSteps(info.steps.map((s) => ({ ...s, status: "waiting" })));
   for (const k of FIELDS) count(k);
   syncVisibility();
+  syncTiktok();
   updateButtons(false);
   const st = await api("/api/state");   // a run started before a reload
   if (st.status === "running") { polling = setInterval(poll, 700); }

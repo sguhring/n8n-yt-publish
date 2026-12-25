@@ -59,6 +59,7 @@ flowchart LR
 3. **Linked video**: for a Short, three read-only YouTube API calls find the channel's newest public video longer than 3 minutes, and its link goes at the top of the description. A YouTube link after the path (or `Related:` in the text file) names another video; `no link` skips it. YouTube has no API for the Shorts "Related video" field, so the reply names the video to pick there in Studio.
 4. **Fill the gaps**: title, description and tags from the text file are used as written. Only if one of them is missing does the workflow transcribe the video and let the local LLM write the missing fields, using the same preset prompt and channel style guide as the main workflow.
 5. **Upload as private**, set thumbnail A, then switch to the wanted visibility or set the publish date, reply with the result and Studio link, log to `logs/runs.csv` (outcome `uploaded_private`, `uploaded_unlisted`, `published`, `scheduled`, `visibility_locked`, `visibility_failed` or `schedule_failed`). The video is always uploaded private first, so it never shows without its thumbnail. The YouTube API accepts one thumbnail per video, so thumbnail B is for A/B testing in YouTube Studio, which YouTube offers for long videos only, not for Shorts.
+6. **TikTok, only if asked for** (`tiktok` after the path, `TikTok: yes` in the text file, or `DEFAULT_TIKTOK`): `scripts/tiktok.py` uploads the same file to Buffer and creates the post with its caption, at once or at the publish date, or a draft. It looks at the post for up to two minutes, so the reply can carry the TikTok link or the reason it was refused. The step runs after YouTube, so a problem there never affects the YouTube upload. Setup: [setup.md, section 6](setup.md#6-tiktok-through-buffer-optional).
 
 Text file (`meta.txt`, or the only `.txt`/`.md` in the folder; every part optional, German and Spanish keys work too):
 
@@ -69,6 +70,8 @@ Channel: example
 Privacy: public
 Publish: 18.11.2026 18:00
 Related: https://youtu.be/VIDEO_ID
+TikTok: yes
+TikTok caption: 6½ minutes, not 7 🥚 #eggs
 Description:
 Everything from here on is the description,
 over as many lines as you like.
@@ -94,8 +97,11 @@ flowchart LR
   E --> F[Set thumbnail A]
   F --> V{Private wanted?}
   V -- no --> W[Set visibility<br/>public, unlisted or publishAt]
-  V -- yes --> G
-  W --> G[Telegram reply<br/>+ logs/runs.csv<br/>n8n exits]
+  V -- yes --> TK{TikTok<br/>asked for?}
+  W --> TK
+  TK -- yes --> TB[tiktok.py<br/>post or draft via Buffer]
+  TB --> G
+  TK -- no --> G[Telegram reply<br/>+ logs/runs.csv<br/>n8n exits]
 ```
 
 ## Desktop app (`app/`)
@@ -104,9 +110,9 @@ flowchart LR
 
 - **Folder**: choose it or paste the path. **Check** runs `intake.py` at once and shows the video, text file, thumbnails, linked video and visibility.
 - **Text with YouTube's limits**: title (100 characters, no `<` `>`), description (5000 bytes), tags (500 characters as YouTube counts them) and a prompt for the LLM (2000 characters). Fields show where their text comes from (text file, AI draft, typed). Empty fields come from the text file or the LLM.
-- **Publishing**: channel, linked video (empty means the latest long video), private / unlisted / public, or a publish date.
+- **Publishing**: channel, linked video (empty means the latest long video), private / unlisted / public, or a publish date, and TikTok (no, post, draft in Buffer).
 - **Write missing text with AI** runs the workflow up to the final metadata without uploading (`workflows/yt-publish-desktop-preview.json`) and fills the form with the draft, so you edit it before the upload.
-- **Upload** runs `workflows/yt-publish-desktop.json`. The right side shows the workflow's ten steps live, read from n8n's debug log, with seconds per step, then the result with Watch and Studio links.
+- **Upload** runs `workflows/yt-publish-desktop.json`. The right side shows the workflow's eleven steps live, read from n8n's debug log, with seconds per step, then the result with Watch and Studio links.
 
 The server listens on 127.0.0.1 only, accepts API calls only with a token embedded in its own page, and exits when the window closes. n8n runs only while a job runs.
 
@@ -159,5 +165,9 @@ On a 35-second dialogue Short with its metadata in another language than the spe
   - Listening ends when its window runs out; `STOP_LISTEN_MINUTES=0` turns it off.
   - A real `n8n execute` run through the fake API was noticed on exit. The n8n server already running on the PC was named in the notice and left alone.
   - Not yet tried with the real bot.
+- **TikTok (26 Dec 2026), against a fake Buffer API; not yet with a real Buffer account:**
+  - 28 checks on `tiktok.py`: post now, scheduled, draft, a 120 MB file in parts with a resume after an error, wrong or missing key, missing scope, several or disconnected accounts, request limits, and a connection dropped during the post (sent once, not twice).
+  - 32 checks on the option in `intake.py`: the words after the path, the text file, the app field, `DEFAULT_TIKTOK`, which source wins, and the cases that become a draft.
+  - Six runs through real n8n with the YouTube and Telegram nodes replaced by stubs: post, schedule, draft, refused by TikTok, switched off, and the draft-only preview.
 
 The YouTube and Telegram steps need your own Google OAuth client and Telegram bot (see setup).

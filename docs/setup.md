@@ -97,3 +97,33 @@ While an n8n server with a Telegram Trigger is running, it owns the bot and the 
 4. Close the window when done; the app exits with it. Logs: `logs/desktop_app.log` and `logs/last_desktop_run.out`.
 
 Add a channel by copying `channels/example.json` (a made-up demo channel) to `channels/<new-id>.json` and editing language, tags, footer, style and thumbnail colours; the inbox folder is created on the next start. Your own channel files stay out of git (`.gitignore`).
+
+## 6. TikTok through Buffer (optional)
+
+n8n has no TikTok node, and TikTok's own posting API needs an app that TikTok has reviewed; its guidelines exclude apps for private use. [Buffer](https://buffer.com) is such a reviewed app, and its API is part of the free plan. `scripts/tiktok.py` sends the video file from your PC straight to Buffer, and Buffer posts it. (Older guides go n8n → Google Sheet → Zapier → Buffer; Buffer's own API makes that detour and a public video address unnecessary.)
+
+Once:
+
+1. Create an account at <https://buffer.com> and connect your TikTok account as a channel.
+2. Create an API key at <https://publish.buffer.com/settings/api> with the scopes for account, posts and assets (read and write). Without `assets:write` the video cannot be uploaded.
+3. Paste it into `.env` as `BUFFER_API_KEY=`. `.env` is never committed.
+4. Run `python scripts/tiktok.py status`. It names the connected TikTok account and posts nothing.
+5. First test without posting: send a path with `tiktok draft`, or run `python scripts/tiktok.py post --video C:/path/clip.mp4 --caption "Test" --draft`. The draft appears at <https://publish.buffer.com>.
+6. If you installed the workflows before TikTok was added, import them again: `n8n import:workflow --separate --input=workflows`. This replaces the workflows of the same id, including changes you made in the n8n editor and credentials you picked there by hand.
+
+Use:
+
+- **Telegram:** `tiktok` after the path (`"C:\Videos\clip 12" public tiktok`), `tiktok draft` for a draft in Buffer, `no tiktok` to skip it once.
+- **Text file:** `TikTok: yes`, `draft` or `no` in `meta.txt`. `TikTok caption:` holds the text for TikTok, over several lines if you like. Without it, the caption is the title and up to five hashtags from the channel file and the tags.
+- **Desktop app:** the **TikTok** field under Publishing.
+- **Default:** `DEFAULT_TIKTOK=shorts` (every Short) or `all` in `.env`.
+
+What gets published when:
+
+- `tiktok` posts right after the YouTube upload, publicly, even if the video stays private on YouTube. With a publish date, Buffer posts it at that time.
+- If only `DEFAULT_TIKTOK` asks for it, just videos that go public or are scheduled are posted. Private and unlisted ones become a draft.
+- A publish date in the past or without a time never leads to a post, only to a draft.
+
+Several TikTok accounts in Buffer: write `"tiktok_account": "<account name>"` into each `channels/<id>.json`. With more than one account and no name, nothing is posted. With a single account, every channel posts there.
+
+Limits: MP4, MOV or WebM, at most 10 minutes (TikTok) and 1 GB (Buffer), captions up to 2,200 characters. On the free plan, Buffer holds at most 10 scheduled posts per channel. A TikTok problem never affects the YouTube upload; the reply says what went wrong. If the connection drops while Buffer creates the post, the script does not try again, because that could post the video twice.

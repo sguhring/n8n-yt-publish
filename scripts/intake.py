@@ -30,6 +30,13 @@ at the top of the description. Without one, Shorts link the channel's latest pub
 (DEFAULT_RELATED=latest; "none" turns it off, "no link" after the path skips it once). The Shorts
 "Related video" field itself can only be set in YouTube Studio; the API has no field for it.
 
+TikTok (scripts/tiktok.py, through Buffer): "tiktok" after the path (or "TikTok: yes" in the text file,
+or the app's field) also posts the video on TikTok, at the publish date if there is one, else right
+after the YouTube upload. "tiktok draft" only saves a draft in Buffer, "no tiktok" skips it once.
+DEFAULT_TIKTOK in .env: no (default), shorts (every Short) or all; without being asked for in the
+message, file or app, a video that stays private or unlisted on YouTube only becomes a draft.
+A publish date that cannot be used never leads to a post either, only to a draft.
+
 Text file (meta.txt, or any single .txt/.md in the folder), every part optional:
     Title: Soft-boiled eggs in 6½ minutes
     Tags: eggs, breakfast, kitchen tips
@@ -37,6 +44,8 @@ Text file (meta.txt, or any single .txt/.md in the folder), every part optional:
     Privacy: public
     Publish: 18.11.2026 18:00
     Related: https://youtu.be/VIDEO_ID   (or: none)
+    TikTok: yes                          (or: draft, no)
+    TikTok caption: the text on TikTok, hashtags included (otherwise title + hashtags)
     Instructions: hints for the LLM if it has to write something
     Description:
     Everything from here on is the description,
@@ -78,6 +87,9 @@ KEYS = {
                  "veröffentlichen am", "programar", "programado", "publicar"),
     "related": ("related", "related video", "linked video", "verknüpftes video", "verlinktes video",
                 "video relacionado", "vídeo relacionado"),
+    "tiktok": ("tiktok", "tik tok"),
+    "tiktok_caption": ("tiktok caption", "tiktok text", "tiktok-text", "tiktok description", "tiktok beschreibung",
+                       "tiktok-beschreibung", "tiktok descripción", "tiktok descripcion", "texto tiktok"),
     "instructions": ("instructions", "instruction", "anweisungen", "anweisung", "hinweise",
                      "hinweis", "prompt", "instrucciones"),
 }
@@ -135,6 +147,17 @@ YT_URL = re.compile(r"(?:https?://)?(?:www\.|m\.)?(?:youtu\.be/|youtube\.com/(?:
 NO_LINK = {"no link", "nolink", "ohne link", "kein link", "sin enlace", "sin link", "none", "keins"}
 RELATED_FILLER = {"related", "linked", "verknüpft", "verknuepft", "verlinkt", "relacionado", "video", "vídeo"}
 
+# TikTok through Buffer (scripts/tiktok.py): "tiktok", "tiktok draft" or "no tiktok" after the path
+TIKTOK_NOT = {"no", "kein", "keine", "ohne", "nicht", "sin", "not"}
+TIKTOK_DRAFT = {"draft", "entwurf", "borrador"}
+TIKTOK_WORDS = {**dict.fromkeys(("yes", "y", "ja", "sí", "si", "true", "1", "on", "post"), "post"),
+                **dict.fromkeys(("no", "n", "nein", "false", "0", "off", "none"), "no"),
+                **dict.fromkeys(TIKTOK_DRAFT, "draft")}
+TIKTOK_EXT = {".mp4", ".mov", ".webm"}
+TIKTOK_MAX_SECONDS = 600            # TikTok's API takes at most 10 minutes
+TIKTOK_MAX_BYTES = 1024 ** 3        # Buffer takes at most 1 GB
+TIKTOK_CAPTION_MAX = 2200           # TikTok, counted in UTF-16 units
+
 
 @dataclass
 class Options:
@@ -144,6 +167,7 @@ class Options:
     when: datetime | None = None    # naive, the PC's local time
     problem: str | None = None
     related: str | None = None      # a YouTube video id, or "none"
+    tiktok: str | None = None       # "post", "draft" or "no"
     unknown: list[str] = field(default_factory=list)
 
     @property
@@ -159,7 +183,8 @@ def parse_options(text: str, now: datetime) -> Options:
     for m in YT_URL.finditer(text):  # before lower-casing: video ids are case-sensitive
         o.related = m[1]
     text = YT_URL.sub(" ", text)
-    toks = [t.strip("!?()[]{}" + QUOTES) for t in re.split(r"[\s,;]+", text.lower())]
+    text = re.sub(r"\btik[\s-]?tok\b", "tiktok", text, flags=re.IGNORECASE)
+    toks = [t.strip("!?()[]{}+" + QUOTES) for t in re.split(r"[\s,;]+", text.lower())]
     toks = [t for t in toks if t]
     day: date | None = None
     year_given = True
@@ -170,6 +195,14 @@ def parse_options(text: str, now: datetime) -> Options:
         if nxt and privacy_of(f"{t} {nxt}"):  # "nicht gelistet", "no listado"
             o.privacy = privacy_of(f"{t} {nxt}")
             i += 2
+            continue
+        if t in TIKTOK_NOT and nxt == "tiktok":
+            o.tiktok = "no"
+            i += 2
+            continue
+        if t == "tiktok":
+            o.tiktok = "draft" if nxt in TIKTOK_DRAFT else "post"
+            i += 2 if nxt in TIKTOK_DRAFT else 1
             continue
         if t == "pasado" and nxt in ("mañana", "manana"):
             rel = 2
@@ -236,7 +269,7 @@ def show_time(local: datetime) -> str:
 
 def understood(text: str) -> bool:
     o = parse_options(text, datetime.now())
-    return bool(o.found or o.related) and not o.unknown
+    return bool(o.found or o.related or o.tiktok) and not o.unknown
 
 
 def split_message(raw: str) -> tuple[str, str]:
@@ -308,6 +341,9 @@ def parse_meta(text: str) -> dict:
             sections.setdefault(current, [])
             continue
         m = HEADER.match(line)
+        if m and KEY_OF[(m.group(1) or m.group(3)).lower()] == "tiktok" and current in (
+                None, "description", "tiktok_caption") and not tiktok_of(m.group(2)):
+            m = None  # "TikTok: https://www.tiktok.com/@me" is a line of the text, not an instruction
         if m:
             current = KEY_OF[(m.group(1) or m.group(3)).lower()]
             sections.setdefault(current, [])
@@ -331,6 +367,8 @@ def parse_meta(text: str) -> dict:
         "privacy": " ".join(block("privacy").split()),
         "schedule": " ".join(block("schedule").split()),
         "related": " ".join(block("related").split()),
+        "tiktok": " ".join(block("tiktok").split()),
+        "tiktok_caption": block("tiktok_caption"),
         "instructions": block("instructions")[:INSTRUCTIONS_MAX_CHARS],
     }
 
@@ -466,7 +504,7 @@ def resolve_visibility(msg_text: str, meta: dict, warnings: list[str], now: date
             problem = f"{show_time(chosen.when)} is in the past or less than 15 minutes away"
         if problem:
             warnings.append(f"{problem}. Not scheduled, uploading as private.")
-            return {**out, "privacy_source": source}
+            return {**out, "privacy_source": source, "schedule_problem": True}
         if chosen.privacy == "unlisted":
             warnings.append("YouTube schedules only public videos, so it goes public at the set time.")
         return {"privacy": "public", "privacy_source": source,
@@ -519,6 +557,58 @@ def resolve_related(msg_text: str, meta: dict, overrides: dict | None, is_short:
     return {"mode": "none", "video_id": None, "source": "default" if is_short else "long-video default"}
 
 
+def tiktok_of(value) -> str | None:
+    """'yes' / 'draft' / 'no' (text file, app) or 'tiktok draft' -> "post", "draft", "no" or None."""
+    text = " ".join(str(value or "").lower().split())
+    return TIKTOK_WORDS.get(text) or parse_options(text, datetime.now()).tiktok
+
+
+def resolve_tiktok(msg_text: str, meta: dict, overrides: dict | None, video: Path, media: dict, vis: dict,
+                   warnings: list[str]) -> dict:
+    """Post on TikTok too? App field > message > text file > DEFAULT_TIKTOK (no|shorts|all).
+    A post is public at once, so anything not clearly asked for becomes a draft in Buffer."""
+    mode, source = None, None
+    for value, src in (((overrides or {}).get("tiktok"), "app"),
+                       (parse_options(msg_text, datetime.now()).tiktok, "app" if overrides is not None else "message"),
+                       (meta.get("tiktok"), "text file")):
+        mode = tiktok_of(value)
+        if mode:
+            source = src
+            break
+        if src == "text file" and value:
+            warnings.append(f"TikTok: '{value}' in the text file not understood (yes, draft or no); ignored.")
+    if mode is None:
+        default = os.environ.get("DEFAULT_TIKTOK", "").strip().lower() or "no"
+        if default not in ("no", "shorts", "all"):
+            warnings.append(f"DEFAULT_TIKTOK '{default}' not understood (no, shorts or all); using no.")
+            default = "no"
+        source = "DEFAULT_TIKTOK" if default != "no" else "default"
+        mode = "post" if default == "all" or (default == "shorts" and media.get("is_short")) else "no"
+        if mode == "post" and vis["privacy"] != "public":
+            mode = "draft"
+            source += f", {vis['privacy']} on YouTube"
+    if mode == "post" and vis.get("schedule_problem"):
+        warnings.append("TikTok: the publish date cannot be used, so only a draft is saved in Buffer.")
+        mode = "draft"
+    out = {"enabled": False, "wanted": mode != "no", "mode": mode, "source": source, "skip": None}
+    if mode == "no":
+        return out
+    skip = None
+    units = len(meta["tiktok_caption"].encode("utf-16-le")) // 2
+    if video.suffix.lower() not in TIKTOK_EXT:
+        skip = f"TikTok takes MP4, MOV or WebM, not {video.suffix.lower()}"
+    elif float(media.get("duration_s") or 0) > TIKTOK_MAX_SECONDS:
+        skip = f"the video runs {float(media['duration_s']) / 60:.1f} minutes, TikTok's API takes at most 10"
+    elif video.stat().st_size > TIKTOK_MAX_BYTES:
+        skip = "the video is over 1 GB, Buffer's limit"
+    elif units > TIKTOK_CAPTION_MAX:
+        skip = f"the TikTok caption has {units} characters, TikTok allows {TIKTOK_CAPTION_MAX}"
+    if skip:
+        warnings.append(f"Not going to TikTok: {skip}.")
+        return {**out, "skip": skip}
+    return {**out, "enabled": True}
+
+
 def intake(target: Path, repo: Path, options_text: str = "", overrides: dict | None = None) -> dict:
     root = os.environ.get("INTAKE_ROOT", "").strip()
     if not target.exists():
@@ -561,6 +651,7 @@ def intake(target: Path, repo: Path, options_text: str = "", overrides: dict | N
     vis = resolve_visibility(options_text, meta, warnings, msg_source="app" if overrides is not None else "message")
     media = probe(video)
     related = resolve_related(options_text, meta, overrides, bool(media.get("is_short")), warnings)
+    tiktok = resolve_tiktok(options_text, meta, overrides, video, media, vis, warnings)
 
     work = repo / "work"
     work.mkdir(exist_ok=True)
@@ -571,6 +662,11 @@ def intake(target: Path, repo: Path, options_text: str = "", overrides: dict | N
     staged_video = batch / f"video{video.suffix.lower()}"
     how = stage(video, staged_video)
     log(f"{how} {video.name} into {batch.name}")
+    if tiktok["enabled"] and meta["tiktok_caption"]:
+        # as a file: a long caption does not fit on Windows' command line
+        caption_file = batch / "tiktok_caption.txt"
+        caption_file.write_text(meta["tiktok_caption"], encoding="utf-8")
+        tiktok.update(caption=meta["tiktok_caption"], caption_file=caption_file.as_posix())
     thumbs = []
     for label, img in zip("AB", images[:2]):
         staged = stage_thumbnail(img, batch / f"thumb_{label}", warnings)
@@ -594,6 +690,7 @@ def intake(target: Path, repo: Path, options_text: str = "", overrides: dict | N
         **vis,
         "field_source": field_source,
         "related": related,
+        "tiktok": tiktok,
         "meta_file": meta_file.name if meta_file else None,
         "title": meta["title"] or None,
         "description": meta["description"] or None,
@@ -612,7 +709,7 @@ def main() -> int:
     src.add_argument("--path-hex", help="the chat message (path + optional visibility/date), UTF-8 hex-encoded")
     src.add_argument("--path", help="the same as text (for testing by hand)")
     src.add_argument("--job-hex", help="desktop app job as UTF-8 hex JSON: path, options, title, description, "
-                                       "tags, instructions, channel, related")
+                                       "tags, instructions, channel, related, tiktok")
     ap.add_argument("--repo", default=str(Path(__file__).resolve().parent.parent))
     args = ap.parse_args()
 
@@ -623,7 +720,7 @@ def main() -> int:
             if not isinstance(job, dict):
                 raise IntakeError("The job is not a JSON object.")
             overrides = {k: job.get(k) for k in ("title", "description", "tags", "instructions", "channel",
-                                                  "related")}
+                                                  "related", "tiktok")}
             result = intake(clean_path(str(job.get("path") or "")), repo, str(job.get("options") or ""), overrides)
         else:
             raw = bytes.fromhex(args.path_hex).decode("utf-8") if args.path_hex else args.path
