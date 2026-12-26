@@ -118,6 +118,10 @@ Then open n8n once (`.\start-n8n.ps1`, <http://localhost:5678>) and fill in the 
 
 Double-click **YouTube upload (Desktop)**. Choose the folder and press **Check**, then either type the texts yourself or press **Write missing text with AI** (a draft, nothing is uploaded). **Upload** runs the whole workflow, and the steps light up with their timings as n8n runs them.
 
+### From a queue folder (automatic)
+
+Put videos into `shorts/` and `long/` of one folder, for example in Google Drive. A scheduled task gives each one the next free time: by default one Short a day on YouTube and TikTok, and a long video on Wednesdays and Sundays on YouTube. Setup: [docs/setup.md, section 7](docs/setup.md#7-queue-folder-publish-on-fixed-days-optional).
+
 ### The folder
 
 ```text
@@ -187,6 +191,7 @@ app/              desktop app: server.py (local only, token-protected) + index.h
 channels/         one JSON per YouTube channel; example.json is a made-up demo, your own stay local
 docs/             setup.md, how-it-works.md, power-automate-mapping.md, images
 scripts/          intake.py (folder check, visibility, dates, linked video), transcribe.py,
+                  queue_run.py (queue folder: one Short a day, long videos on fixed days),
                   thumbnail.py, telegram_check.py (reads the bot, runs n8n once per path, /stop),
                   tiktok.py (posts to TikTok through Buffer)
 setup/            credential-stubs.json (names and ids only, no secrets), shortcut and task scripts

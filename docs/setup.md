@@ -127,3 +127,30 @@ What gets published when:
 Several TikTok accounts in Buffer: write `"tiktok_account": "<account name>"` into each `channels/<id>.json`. With more than one account and no name, nothing is posted. With a single account, every channel posts there.
 
 Limits: MP4, MOV or WebM, at most 10 minutes (TikTok) and 1 GB (Buffer), captions up to 2,200 characters. On the free plan, Buffer holds at most 10 scheduled posts per channel. A TikTok problem never affects the YouTube upload; the reply says what went wrong. If the connection drops while Buffer creates the post, the script does not try again, because that could post the video twice.
+
+## 7. Queue folder: publish on fixed days (optional)
+
+Fill one folder, and `scripts/queue_run.py` publishes from it on a fixed rhythm. It runs the Telegram workflow for each video with a publish date, so sections 1, 2 and (for TikTok) 6 come first.
+
+```
+Video-Queue/
+  shorts/   one per day, YouTube and TikTok at the same time
+  long/     Wednesdays and Sundays, YouTube only
+  done/     handed over; the publish date is put in front of the name
+  check/    something went wrong after the upload had started
+```
+
+1. Write the folder into `.env`: `QUEUE_DIR=G:/My Drive/Video-Queue`. With Google Drive for desktop you can then add videos from any device. If Drive is not running, the script starts it.
+2. Set the rhythm: `QUEUE_SHORTS=daily 20:00`, `QUEUE_LONG=wed,sun 17:00` (PC time; `off` switches one off).
+3. Look at the plan, nothing is uploaded: `python scripts/queue_run.py --dry-run`.
+4. Install the task: `.\setup\install-queue-task.ps1` (10:00 and 18:00; a missed run is made up for when the PC is on again). `-Remove` uninstalls it. `queue-now.cmd` runs it at once.
+
+An entry is a folder with one video, `meta.txt` and thumbnails as described in the README, or a single video file with a text file of the same name. Order: by name, so `01 taxi` goes before `02 markt`. `TikTok: no` or `draft` in the text file decides for that video. `Publish: 29.12.2026 20:00` gives it a fixed date; the others move around it. If the date is unclear, or a text file lies next to a video of another name, the entry waits and the bot says why.
+
+The text file may also be a Markdown sheet with `## YouTube` and `## TikTok`, where a code block follows each `### Title`, `### Description` and `### Tags` heading. The first block counts, further ones are alternatives. The date goes above the sections as `Upload: 29.12.2026 20:00`.
+
+Each run fills the free times of the next `QUEUE_DAYS_AHEAD` days. YouTube and Buffer publish by themselves, so the PC may be off then. To change a video that is already scheduled, use YouTube Studio and Buffer; taking it out of `done/` changes nothing.
+
+The bot reports each video, unusable entries and a time without a video about a day ahead. If an upload could not start (YouTube sign-in expired, no internet), the entry stays and the next run tries again. If it had started, the entry goes to `check/` and is never sent a second time (`logs/queue.json` keeps the list).
+
+If the YouTube sign-in expires every 7 days, the Google Cloud app is still in **Testing**: set it to **In production** under *Google Auth Platform → Audience*, then reconnect the credential in n8n.

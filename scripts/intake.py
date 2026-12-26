@@ -330,8 +330,58 @@ def split_tags(text: str) -> list[str]:
     return tags
 
 
+SHEET = re.compile(r"^##\s+YouTube\s*$", re.IGNORECASE | re.MULTILINE)
+SHEET_LINE = re.compile(r"^[\s\-*]*(hochladen|upload|publish|veröffentlichen|publicar|tiktok|related|channel|kanal)"
+                        r"\**\s*:\**\s*(.+)$", re.IGNORECASE)
+
+
+def parse_sheet(text: str) -> dict:
+    """A Markdown sheet with '## YouTube' and '## TikTok', where each '### Title' heading is followed
+    by a code block to copy from. The first block under a heading counts, later ones are alternatives.
+    'Upload: 29.12.2026 20:00' above the sections is the publish date."""
+    found: dict[tuple[str, str], str] = {}
+    lines: dict[str, str] = {}
+    section = key = ""
+    block: list[str] | None = None
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if line.strip().startswith("```"):
+            if block is None:
+                block = []
+            else:
+                if key:
+                    found.setdefault((section, key), "\n".join(block).strip())
+                block = None
+            continue
+        if block is not None:
+            block.append(line)
+            continue
+        if h := re.match(r"^(#{2,6})\s+(.+?)\s*$", line):
+            if len(h[1]) == 2:
+                section, key = h[2].lower(), ""
+            else:
+                key = KEY_OF.get(re.split(r"[\s(:]", h[2].strip().lower())[0], "")
+        elif m := SHEET_LINE.match(line):
+            lines.setdefault(m[1].lower(), m[2].strip())
+    date_text = next((lines[k] for k in ("hochladen", "upload", "publish", "veröffentlichen", "publicar")
+                      if k in lines), "")
+    return {
+        "title": " ".join(found.get(("youtube", "title"), "").split()),
+        "description": found.get(("youtube", "description"), ""),
+        "tags": split_tags(found.get(("youtube", "tags"), "")),
+        "channel": (lines.get("channel") or lines.get("kanal") or "").lower(),
+        "privacy": "",
+        "schedule": date_text,
+        "related": lines.get("related", ""),
+        "tiktok": lines.get("tiktok", ""),
+        "tiktok_caption": found.get(("tiktok", "description"), ""),
+        "instructions": "",
+    }
+
+
 def parse_meta(text: str) -> dict:
     """Sections start at a 'Key:' line; a '---' line switches to the description."""
+    if SHEET.search(text) and "```" in text:
+        return parse_sheet(text)
     sections: dict[str, list[str]] = {}
     current = None
     loose: list[str] = []
