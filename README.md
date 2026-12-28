@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.svg">
-    <img src="docs/banner-light.svg" width="100%" alt="n8n-yt-publish: folder or Telegram message, transcribe, write text, upload, publish">
+    <img src="docs/banner-light.svg" width="100%" alt="n8n-yt-publish: folder from Telegram, the app or Drive, transcribe, write text, upload, publish on YouTube and TikTok">
   </picture>
 </p>
 
@@ -10,12 +10,14 @@
   <img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white">
   <img alt="Local LLM with Ollama" src="https://img.shields.io/badge/LLM-Ollama%20(local)-1F2328?logo=ollama&logoColor=white">
   <img alt="YouTube Data API v3" src="https://img.shields.io/badge/YouTube%20Data%20API-v3-FF0000?logo=youtube&logoColor=white">
+  <img alt="TikTok through Buffer" src="https://img.shields.io/badge/TikTok-through%20Buffer-000000?logo=tiktok&logoColor=white">
   <img alt="Telegram bot" src="https://img.shields.io/badge/Telegram-bot-26A5E4?logo=telegram&logoColor=white">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078D4">
 </p>
 
 <p align="center">
-  <b>Send a folder path to a Telegram bot, and the video in it ends up on YouTube with a title, description, tags and thumbnail.</b><br>
+  <b>Send a folder path to a Telegram bot, and the video in it ends up on YouTube with a title, description, tags and thumbnail, and on TikTok if you want.</b><br>
+  Or fill a Google Drive folder, and one Short a day goes out on both by itself.<br>
   n8n runs the workflow; transcription and the LLM run on your own machine, and n8n itself only runs while a job runs.
 </p>
 
@@ -24,6 +26,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#usage">Usage</a> ·
+  <a href="#tiktok-through-buffer">TikTok</a> ·
   <a href="#configuration">Configuration</a> ·
   <a href="docs/how-it-works.md">Full documentation</a>
 </p>
@@ -39,12 +42,13 @@
 
 ## Features
 
-- **Three ways in**: send a folder path to a Telegram bot, use the desktop app, or drop a file into `inbox/<channel>/` and approve the result on Telegram.
-- **Your text first, AI for the gaps**: title, description and tags from a `meta.txt` in the folder are used as written. Only what is missing is written by a local LLM ([Ollama](https://ollama.com), `gemma4` by default), from a transcript by [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The audio, the transcript and the prompts stay on your machine; only the finished video and its texts go to YouTube.
+- **Four ways in**: send a folder path to a Telegram bot, use the desktop app, fill a queue folder that publishes on fixed days, or drop a file into `inbox/<channel>/` and approve the result on Telegram.
+- **Your text first, AI for the gaps**: title, description and tags from a `meta.txt` in the folder are used as written. Only what is missing is written by a local LLM ([Ollama](https://ollama.com), `gemma4` by default), from a transcript by [faster-whisper](https://github.com/SYSTRAN/faster-whisper). The audio, the transcript and the prompts stay on your machine; only the finished video and its texts go to YouTube and, if you ask for TikTok, to Buffer.
 - **Checked output**: the LLM answers in JSON against a schema; code then enforces YouTube's limits (title 100 characters, description 5000 bytes, tags 500 characters), the channel's footer, hashtags and fixed tags.
 - **Private first**: every video is uploaded private, gets its thumbnail, and only then turns public, unlisted or scheduled, so it never shows without its thumbnail.
 - **Scheduling in plain words**: `18.11. 18:00`, `morgen 18 Uhr`, `Freitag 9:30`, `mañana a las 18:00`.
-- **TikTok too, if you ask**: `tiktok` after the path posts the same video on TikTok with its own caption, at once or at the same publish date, through [Buffer](https://buffer.com)'s free plan.
+- **[TikTok too](#tiktok-through-buffer), if you ask**: the same video with its own caption, at once, at the same publish date or as a draft, through [Buffer](https://buffer.com)'s free plan. No Zapier, no Google Sheet, no public video link.
+- **[On fixed days](#from-a-queue-folder-automatic)**: videos in a Google Drive folder get the next free slot, e.g. one Short a day on YouTube and TikTok and a long video on Wednesdays and Sundays.
 - **Shorts link back**: the channel's newest long video is linked at the top of every Short's description.
 - **Stop from your phone**: `/stop` ends a run and any n8n left running.
 - **No server left running**: n8n starts for the job and exits; no tunnel and nothing reachable from the internet for the Telegram and desktop routes.
@@ -57,6 +61,7 @@ flowchart TD
   A[Folder path sent<br/>to the Telegram bot] --> I
   B[Desktop app] --> I
   C[Video dropped into<br/>inbox/channel] --> T
+  D[Queue folder, e.g. Google Drive<br/>queue_run.py: next free slot] --> I
   I[Check the folder<br/>intake.py: video, meta.txt, thumbnails] --> Q{Title, description<br/>and tags all given?}
   Q -- no --> T[Transcribe with faster-whisper<br/>local LLM writes what is missing]
   Q -- yes --> R
@@ -67,7 +72,18 @@ flowchart TD
   TK --> G[(logs/runs.csv)]
 ```
 
-n8n is the orchestrator: every step is a node you can open in the n8n editor. Python does only what n8n has no node for: reading the folder (`intake.py`), speech-to-text (`transcribe.py`), rendering a thumbnail when none is supplied (`thumbnail.py`) and posting to TikTok through Buffer (`tiktok.py`). Each script prints one JSON object back to n8n.
+The last part of the Telegram workflow in the n8n editor:
+
+<p align="center">
+  <a href="docs/n8n-upload-light.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/n8n-upload-dark.png">
+    <img src="docs/n8n-upload-light.png" width="100%" alt="The upload section in the n8n editor: Final metadata, Upload to YouTube (private), Set thumbnail A, Set visibility, Post to TikTok (Buffer), Build reply, Send result">
+  </picture></a>
+  <br>
+  <sub>Uploaded as private, thumbnail, visibility, then TikTok, the reply and the log. The red marks are nodes waiting for your own credentials. Click to enlarge.</sub>
+</p>
+
+n8n is the orchestrator: every step is a node you can open in the n8n editor. Python does only what n8n has no node for: reading the folder (`intake.py`), speech-to-text (`transcribe.py`), rendering a thumbnail when none is supplied (`thumbnail.py`), posting to TikTok through Buffer (`tiktok.py`) and giving queued videos their dates (`queue_run.py`). Each script prints one JSON object back to n8n.
 
 Every step, the design choices and the test log are in **[docs/how-it-works.md](docs/how-it-works.md)**.
 
@@ -122,6 +138,41 @@ Double-click **YouTube upload (Desktop)**. Choose the folder and press **Check**
 
 Put videos into `shorts/` and `long/` of one folder, for example in Google Drive. A scheduled task gives each one the next free time: by default one Short a day on YouTube and TikTok, and a long video on Wednesdays and Sundays on YouTube. Setup: [docs/setup.md, section 7](docs/setup.md#7-queue-folder-publish-on-fixed-days-optional).
 
+Everything in `shorts/` and `long/` goes public on its date without another question. The bot reports each video and warns you about a day ahead when a slot is empty.
+
+### TikTok through Buffer
+
+n8n has no TikTok node, and TikTok opens its own posting API only to reviewed apps. [Buffer](https://buffer.com) is one, and its free plan includes an API key, so the video goes from your PC straight to Buffer, and Buffer posts it on TikTok.
+
+<p align="center">
+  <a href="docs/n8n-tiktok-light.png"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/n8n-tiktok-dark.png">
+    <img src="docs/n8n-tiktok-light.png" width="100%" alt="The TikTok step in the n8n editor: Make it visible, Set visibility, TikTok too, Post to TikTok (Buffer), Parse TikTok, Build reply">
+  </picture></a>
+  <br>
+  <sub>The TikTok step in n8n. It runs after YouTube, so a problem here never affects the YouTube upload.</sub>
+</p>
+
+Set it up once:
+
+1. Create a Buffer account and connect your TikTok account there as a channel.
+2. Create an API key at <https://publish.buffer.com/settings/api> with read and write access to account, posts and assets.
+3. Put it into `.env` as `BUFFER_API_KEY=`.
+4. Run `python scripts/tiktok.py status`. It names the connected TikTok account and posts nothing.
+
+Then say what you want per video:
+
+| You write | YouTube | TikTok |
+|---|---|---|
+| `tiktok` | private, unless you changed the default | posted right away, **public** |
+| `public tiktok` | public | posted right away |
+| `morgen 18 Uhr tiktok` | public at that time | posted at the same time |
+| `tiktok draft` | private, unless you changed the default | only a draft in Buffer |
+
+The same works with `TikTok: yes`, `draft` or `no` in `meta.txt` and with the TikTok field in the app. `TikTok caption:` sets the text; without it, TikTok gets the title and up to five hashtags. If TikTok fails, the YouTube upload is not affected, and the reply says what went wrong.
+
+Start with `tiktok draft` and look at the result in Buffer. More on several accounts and limits: [docs/setup.md, section 6](docs/setup.md#6-tiktok-through-buffer-optional).
+
 ### The folder
 
 ```text
@@ -173,6 +224,8 @@ Start n8n with `.\start-n8n.ps1 -Tunnel`, activate the workflow "YouTube publish
 | it to go public later | a date and time after the path, `Publish:` in `meta.txt`, or **publish at** in the app (at least 15 minutes ahead, PC clock) |
 | another linked video, or none | a YouTube link after the path or in `Related:`; `no link` for none |
 | it on TikTok too | `tiktok` or `tiktok draft` after the path, `TikTok: yes` in `meta.txt`, the TikTok field in the app, or `DEFAULT_TIKTOK=shorts` in `.env` |
+| TikTok to get its own text | `TikTok caption:` in `meta.txt` |
+| one Short a day, long videos on fixed days | `QUEUE_DIR`, `QUEUE_SHORTS=daily 20:00` and `QUEUE_LONG=wed,sun 17:00` in `.env`, then `.\setup\install-queue-task.ps1` |
 | to steer the AI for one video | `Prompt:` in `meta.txt`, the app's **Prompt for the LLM** field, or `clip.txt` next to the video in `inbox/` |
 | another default visibility | `DEFAULT_PRIVACY=private`, `unlisted` or `public` in `.env` |
 | no linked video by default | `DEFAULT_RELATED=none` |
@@ -198,6 +251,7 @@ setup/            credential-stubs.json (names and ids only, no secrets), shortc
 workflows/        the six n8n workflows: Telegram, desktop upload and draft, folder drop, error handler, ping
 start-n8n.ps1     starts n8n with the right settings (-Tunnel for the approval buttons)
 upload-from-telegram.cmd   what the Telegram shortcut runs
+queue-now.cmd     fills the free slots from the queue folder at once
 ```
 
 `.env`, `credentials/`, your channel files, `inbox/` media, `work/` and `logs/` stay on your machine; `.gitignore` keeps them out of the repo.
@@ -207,13 +261,13 @@ upload-from-telegram.cmd   what the Telegram shortcut runs
 - **Private until audited**: YouTube locks uploads from API projects that have not passed its API compliance audit to private. The workflow says so and links to Studio, where you publish by hand.
 - **Thumbnails** need a verified channel.
 - **Shorts "Related video"** has no API: the link goes into the description, and the reply names the video to pick in Studio.
-- **TikTok** goes through Buffer, because TikTok's own API is only open to reviewed apps, not to personal tools. Videos up to 10 minutes and 1 GB; a TikTok post is public as soon as it is sent. The folder-drop workflow does not post to TikTok.
+- **TikTok** goes through Buffer, because TikTok's own API is only open to reviewed apps, not to personal tools. Videos up to 10 minutes and 1 GB; on the free plan, Buffer holds 10 scheduled posts per channel. A TikTok post is public as soon as it is sent. The folder-drop workflow does not post to TikTok.
 - **Quota**: the default YouTube API quota allows only a handful of uploads per day.
 - **`/stop` needs the shortcut's window**: nothing listens to the bot while it is closed. A `/stop` sent then acts on the next double-click.
 
 ## Built with
 
-[n8n](https://n8n.io) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Ollama](https://ollama.com) with Gemma · [Pillow](https://python-pillow.org) · [FFmpeg](https://ffmpeg.org) · [YouTube Data API v3](https://developers.google.com/youtube/v3) · [Telegram Bot API](https://core.telegram.org/bots/api)
+[n8n](https://n8n.io) · [faster-whisper](https://github.com/SYSTRAN/faster-whisper) · [Ollama](https://ollama.com) with Gemma · [Pillow](https://python-pillow.org) · [FFmpeg](https://ffmpeg.org) · [YouTube Data API v3](https://developers.google.com/youtube/v3) · [Buffer API](https://developers.buffer.com) · [Telegram Bot API](https://core.telegram.org/bots/api)
 
 The same intake → AI → act → approve → log pattern maps onto Microsoft Power Automate: [docs/power-automate-mapping.md](docs/power-automate-mapping.md).
 
