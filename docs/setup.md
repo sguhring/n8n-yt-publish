@@ -153,4 +153,15 @@ Each run fills the free times of the next `QUEUE_DAYS_AHEAD` days. YouTube and B
 
 The bot reports each video, unusable entries and a time without a video about a day ahead. If an upload could not start (YouTube sign-in expired, no internet), the entry stays and the next run tries again. If it had started, the entry goes to `check/` and is never sent a second time (`logs/queue.json` keeps the list).
 
+### Comment to pin
+
+`scripts/comment_run.py` writes a comment under each queue video once it is public (a private, scheduled video takes none) and the bot sends you the link. **Pinning stays manual**: YouTube's API has no call for it. Open the link, hold the comment, tap *Pin*.
+
+1. Put the text into the video's text file: `Pinned comment: ...`, or in a Markdown sheet a code block under `### Pinned comment` in the `## YouTube` part. Without it, no comment is written.
+2. Import the workflow: `n8n import:workflow --input=workflows/yt-pin-comment.json`, and pick your YouTube account in its three YouTube nodes if you use another credential than the linked `YouTube`.
+3. Test it, nothing is written: `python scripts/comment_run.py --check VIDEO_ID` answers `would_post`, `already` or `not_public`.
+4. Install the task: `.\setup\install-comment-task.ps1` (20:10, and 10:20 to catch up). `-At` sets other times, `-Remove` uninstalls it.
+
+Only videos published after the first run count. A video is skipped if the channel already has a comment there, so one you wrote yourself is never doubled. `logs/comments.json` keeps the list; `COMMENTS=off` in `.env` switches it off. TikTok gets no comment.
+
 If the YouTube sign-in expires every 7 days, the Google Cloud app is still in **Testing**: set it to **In production** under *Google Auth Platform → Audience*, then reconnect the credential in n8n.

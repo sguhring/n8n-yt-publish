@@ -246,9 +246,10 @@ docs/             setup.md, how-it-works.md, power-automate-mapping.md, images
 scripts/          intake.py (folder check, visibility, dates, linked video), transcribe.py,
                   queue_run.py (queue folder: one Short a day, long videos on fixed days),
                   thumbnail.py, telegram_check.py (reads the bot, runs n8n once per path, /stop),
-                  tiktok.py (posts to TikTok through Buffer)
+                  tiktok.py (posts to TikTok through Buffer),
+                  comment_run.py (writes the comment to pin once a queue video is public)
 setup/            credential-stubs.json (names and ids only, no secrets), shortcut and task scripts
-workflows/        the six n8n workflows: Telegram, desktop upload and draft, folder drop, error handler, ping
+workflows/        the seven n8n workflows: Telegram, desktop upload and draft, folder drop, comment, error handler, ping
 start-n8n.ps1     starts n8n with the right settings (-Tunnel for the approval buttons)
 upload-from-telegram.cmd   what the Telegram shortcut runs
 queue-now.cmd     fills the free slots from the queue folder at once
@@ -261,6 +262,7 @@ queue-now.cmd     fills the free slots from the queue folder at once
 - **Private until audited**: YouTube locks uploads from API projects that have not passed its API compliance audit to private. The workflow says so and links to Studio, where you publish by hand.
 - **Thumbnails** need a verified channel.
 - **Shorts "Related video"** has no API: the link goes into the description, and the reply names the video to pick in Studio.
+- **Pinned comments**: the API can write a comment but not pin it. The bot sends the link, you pin it by hand.
 - **TikTok** goes through Buffer, because TikTok's own API is only open to reviewed apps, not to personal tools. Videos up to 10 minutes and 1 GB; on the free plan, Buffer holds 10 scheduled posts per channel. A TikTok post is public as soon as it is sent. The folder-drop workflow does not post to TikTok.
 - **Quota**: the default YouTube API quota allows only a handful of uploads per day.
 - **`/stop` needs the shortcut's window**: nothing listens to the bot while it is closed. A `/stop` sent then acts on the next double-click.

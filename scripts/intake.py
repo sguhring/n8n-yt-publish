@@ -46,6 +46,7 @@ Text file (meta.txt, or any single .txt/.md in the folder), every part optional:
     Related: https://youtu.be/VIDEO_ID   (or: none)
     TikTok: yes                          (or: draft, no)
     TikTok caption: the text on TikTok, hashtags included (otherwise title + hashtags)
+    Pinned comment: written under the video once it is public (queue folder only, comment_run.py)
     Instructions: hints for the LLM if it has to write something
     Description:
     Everything from here on is the description,
@@ -90,6 +91,7 @@ KEYS = {
     "tiktok": ("tiktok", "tik tok"),
     "tiktok_caption": ("tiktok caption", "tiktok text", "tiktok-text", "tiktok description", "tiktok beschreibung",
                        "tiktok-beschreibung", "tiktok descripción", "tiktok descripcion", "texto tiktok"),
+    "comment": ("pinned comment", "angepinnter kommentar", "comentario fijado"),
     "instructions": ("instructions", "instruction", "anweisungen", "anweisung", "hinweise",
                      "hinweis", "prompt", "instrucciones"),
 }
@@ -359,7 +361,8 @@ def parse_sheet(text: str) -> dict:
             if len(h[1]) == 2:
                 section, key = h[2].lower(), ""
             else:
-                key = KEY_OF.get(re.split(r"[\s(:]", h[2].strip().lower())[0], "")
+                head = h[2].strip().lower()
+                key = KEY_OF.get(head.rstrip(":")) or KEY_OF.get(re.split(r"[\s(:]", head)[0], "")
         elif m := SHEET_LINE.match(line):
             lines.setdefault(m[1].lower(), m[2].strip())
     date_text = next((lines[k] for k in ("hochladen", "upload", "publish", "veröffentlichen", "publicar")
@@ -374,6 +377,7 @@ def parse_sheet(text: str) -> dict:
         "related": lines.get("related", ""),
         "tiktok": lines.get("tiktok", ""),
         "tiktok_caption": found.get(("tiktok", "description"), ""),
+        "comment": found.get(("youtube", "comment"), ""),
         "instructions": "",
     }
 
@@ -419,6 +423,7 @@ def parse_meta(text: str) -> dict:
         "related": " ".join(block("related").split()),
         "tiktok": " ".join(block("tiktok").split()),
         "tiktok_caption": block("tiktok_caption"),
+        "comment": block("comment"),
         "instructions": block("instructions")[:INSTRUCTIONS_MAX_CHARS],
     }
 

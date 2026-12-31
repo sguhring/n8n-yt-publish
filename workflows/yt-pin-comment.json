@@ -1,0 +1,276 @@
+{
+  "id": "YtPinComment01",
+  "name": "YouTube comment to pin, after publishing",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Comment to pin\n`scripts/comment_run.py` starts this once per video, shortly after its publish time. A private video takes no comments, so this cannot happen during the upload.\n\nThe comment is written only if the video is public and the channel has not commented there yet. YouTube's API cannot pin: the bot sends the link and you pin it by hand.",
+        "height": 480,
+        "width": 1760
+      },
+      "id": "bbc336bb-a5e0-5ed0-80a9-cc65ebbc3808",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        40
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "b2ac02b0-bdbd-5854-b321-3625fbc943a1",
+      "name": "Started by comment_run.py",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// comment_run.py passes one job as JSON in YT_COMMENT_JOB: { videoId, text, checkOnly }\nlet job = {};\ntry { job = JSON.parse($env.YT_COMMENT_JOB || '{}'); } catch (e) { job = {}; }\nconst videoId = String(job.videoId || '');\nif (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) throw new Error('No video id in YT_COMMENT_JOB');\nreturn [{ json: { videoId, text: String(job.text || '').trim(), checkOnly: job.checkOnly === true } }];\n"
+      },
+      "id": "8611dd1b-33cd-5098-9ed1-a580c14f2dac",
+      "name": "Read job",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/youtube/v3/videos?part=snippet,status&id={{ $json.videoId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "youTubeOAuth2Api",
+        "options": {}
+      },
+      "id": "eda814a2-e7e4-568f-8e6c-7749830f87b6",
+      "name": "Video status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytpYouTubeCred01",
+          "name": "YouTube"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.googleapis.com/youtube/v3/commentThreads?part=snippet&maxResults=100&order=time&textFormat=plainText&videoId={{ $('Read job').first().json.videoId }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "youTubeOAuth2Api",
+        "options": {}
+      },
+      "id": "f2871cba-2477-5393-b8d8-c9f258b344c6",
+      "name": "Channel comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        300
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytpYouTubeCred01",
+          "name": "YouTube"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Writes only if the video is public and the channel has not commented on it yet.\n// Any doubt (no answer from YouTube) means: write nothing, the next run tries again.\nconst job = $('Read job').first().json;\nconst seen = $('Video status').first().json;\nconst own = $('Channel comments').first().json;\nconst why = (r) => {\n  const e = r.error || {};\n  return String(e.description || e.message || e || 'no answer from YouTube').slice(0, 300);\n};\nconst video = (seen.items || [])[0];\nconst out = { ...job, title: video?.snippet?.title || '', channelId: video?.snippet?.channelId || '' };\n\nif (seen.error || !Array.isArray(seen.items)) return [{ json: { ...out, outcome: 'failed', reason: why(seen) } }];\nif (!video) return [{ json: { ...out, outcome: 'not_public', reason: 'video not found' } }];\nif (video.status?.privacyStatus !== 'public') {\n  return [{ json: { ...out, outcome: 'not_public', reason: `video is ${video.status?.privacyStatus}` } }];\n}\nif (own.error || !Array.isArray(own.items)) return [{ json: { ...out, outcome: 'failed', reason: why(own) } }];\nconst mine = own.items.find((t) =>\n  t.snippet?.topLevelComment?.snippet?.authorChannelId?.value === out.channelId);\nif (mine) return [{ json: { ...out, outcome: 'already', reason: 'the channel already has a comment there', commentId: mine.id } }];\nif (!job.text) return [{ json: { ...out, outcome: 'failed', reason: 'empty comment' } }];\nreturn [{ json: { ...out, outcome: job.checkOnly ? 'would_post' : 'post' } }];\n"
+      },
+      "id": "76a271cf-39ef-55f6-95bd-9a6aed1b3cce",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "f71cc688-3951-517e-a31a-4e31ea2a6a99",
+              "leftValue": "={{ $json.outcome === 'post' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "34c4f521-1234-5fdc-b561-dab81dd42ce3",
+      "name": "Write it?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/youtube/v3/commentThreads?part=snippet",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ snippet: { channelId: $json.channelId, videoId: $json.videoId, topLevelComment: { snippet: { textOriginal: $json.text } } } }) }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "youTubeOAuth2Api",
+        "options": {}
+      },
+      "id": "91416cb7-0696-522f-95d8-1914fd48cbe9",
+      "name": "Write comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        200
+      ],
+      "credentials": {
+        "youTubeOAuth2Api": {
+          "id": "ytpYouTubeCred01",
+          "name": "YouTube"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nif (d.outcome !== 'post') return [{ json: d }];\nconst r = $input.first().json;\nif (r.id) return [{ json: { ...d, outcome: 'posted', commentId: r.id } }];\nconst e = r.error || {};\nreturn [{ json: { ...d, outcome: 'failed', reason: String(e.description || e.message || e || 'YouTube returned no comment id').slice(0, 300) } }];\n"
+      },
+      "id": "1c0c45e9-4b41-512b-be68-767eae42238a",
+      "name": "Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Started by comment_run.py": {
+      "main": [
+        [
+          {
+            "node": "Read job",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read job": {
+      "main": [
+        [
+          {
+            "node": "Video status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Video status": {
+      "main": [
+        [
+          {
+            "node": "Channel comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel comments": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Write it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write it?": {
+      "main": [
+        [
+          {
+            "node": "Write comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write comment": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "active": false,
+  "versionId": "ceb0b23d-b480-5f79-b971-3cbea2683438",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
